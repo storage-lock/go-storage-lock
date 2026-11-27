@@ -41,7 +41,7 @@ var (
 	ErrLockNotFound = errors.New("lock not found")
 
 	// ErrLockNotBelongYou 尝试释放不属于自己的锁，一般情况下不应该有这个错误，除非发生了越权操作
-	ErrLockNotBelongYou = errors.New("v not belong you")
+	ErrLockNotBelongYou = errors.New("lock does not belong to this owner")
 
 	// ErrLockRefreshFailed 刷新锁的过期时间时出错
 	ErrLockRefreshFailed = errors.New("lock refresh failed")

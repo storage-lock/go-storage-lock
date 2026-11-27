@@ -104,3 +104,41 @@ func TestLockWithMetadataNilUsesRegularLock(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestAttachMetadataKeepsCallerLease 锁住一个真实踩过的坑：
+// 附加元数据会顺带刷新租约，若用默认选项构造 StorageLockWithMetadata，
+// 调用方申请的短租约会被悄悄拉长到默认的 5 分钟。
+//
+// 这会让"我只锁 10 秒"的 Agent 实际锁 5 分钟：别的 Agent 被多阻塞了 4 分 50 秒，
+// 而且没有任何报错。
+func TestAttachMetadataKeepsCallerLease(t *testing.T) {
+	ctx := context.Background()
+	const ttl = 10 * time.Second
+	options := NewStorageLockOptionsWithLockId("meta-lease")
+	options.LeaseExpireAfter = ttl
+	options.DisableWatchDog = true
+	options.VersionMissRetryInterval = time.Millisecond
+
+	lm, err := NewStorageLockWithMetadataOptions(newMockSubscribeStorage(), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := "owner-meta"
+	if err := lm.Lock(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	if err := lm.AttachMetadata(ctx, owner, map[string]string{"task": "42"}); err != nil {
+		t.Fatal(err)
+	}
+	status, err := lm.Inspect(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 允许一点点调度误差，但绝不允许回到默认的 5 分钟。
+	if status.RemainingLease > ttl+time.Second {
+		t.Fatalf("剩余租约 %v 超过了调用方申请的 %v：元数据写入把 TTL 改掉了", status.RemainingLease, ttl)
+	}
+	if got := status.Information.Extra["task"]; got != "42" {
+		t.Fatalf("元数据未写入，得到 %q", got)
+	}
+}

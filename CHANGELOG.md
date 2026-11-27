@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### 新增
+
+- `StorageLockWithMetadata.AttachMetadata`：给已持有的锁原子地附加/替换 `Extra`，
+  不必为了写元数据重新走一遍获取流程（那会推进 fencing 版本、改变 `LockCount`）。
+- `NewStorageLockWithMetadataOptions`：用调用方给定的选项构造带元数据的锁。
+  此前只有默认选项构造器，导致"申请 10 秒租约、再附加元数据"的调用方会被
+  悄悄拉长到默认的 5 分钟租约。
+
+### 修复
+
+- `ErrLockNotBelongYou` 的文案由 `v not belong you` 改为
+  `lock does not belong to this owner`——这条错误会直接出现在 CLI 的 JSON 里，
+  调用方靠它判断"是不是我的锁"。
+
 ## v0.1.0
 
 ### 破坏性变更
