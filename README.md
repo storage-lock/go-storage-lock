@@ -34,7 +34,7 @@ err := lock.WithLock(ctx, func(ctx context.Context, token storage.Version) error
 
 `LockInformation` 是单 key 的租约记录：独占锁的 `LockCount` 表示同一 owner 的重入深度，`Extra` 是由持有者随锁记录更新的可选业务元数据，不是独立数据库或高并发共享 map。元数据只能随锁的 CAS 更新，不应被用作授权或 fencing 校验的替代。因而：
 
-- 核心不再提供 `Semaphore` 和 `Barrier`。单条锁记录只有一个 owner 和重入计数，表达不了许可槽位、参与者集合和栅栏代际。固定槽位信号量使用 `go-storage-lock-coordination`；倒计时闩、条件变量、栅栏和限流使用 `go-storage-coordination`。
+- 核心不再提供 `Semaphore` 和 `Barrier`。单条锁记录只有一个 owner 和重入计数，表达不了许可槽位、参与者集合和栅栏代际。固定槽位信号量使用 `go-storage-lock-coordination`；闩、条件变量、栅栏与限流等跨实例原语见 `go-storage-lock-coordination`。
 - 多 key 的全有全无只在存储声明 `CapabilityAtomicBatch` 并实现 `CompareAndSwapBatch` 时可用，`MultiLock` 会在同一次提交里获取或释放。没有这个能力的存储会在创建时被拒绝；顺序逐把加锁不再对外伪装成原子。
 - 不实现 RedLock。多个独立后端的 quorum 成功无法在分区、异步复制、进程暂停和时钟/延迟不确定时证明线性一致 ownership。优先使用单一强一致后端或共识租约。
 - 物理删除墓碑会破坏 fencing 历史；运维工具不应把 `DeleteWithVersion` 当普通强制解锁。
@@ -127,8 +127,7 @@ v0.0.6 / v0.0.7 的 `FairLock` 内部把 `fairlock-<lockId>` 当 owner，同一�
 |------|------|
 | `go-storage-lock-factory` | 按 Storage 构造锁的门面、重入锁与分布式公平锁 |
 | `go-storage-lock-coordination` | 固定槽位信号量、租约选主、受限有序组合锁 |
-| `go-storage-coordination` | 倒计时闩、条件变量、栅栏、限流 |
-| `go-storage-lock-prometheus` / `-otel` / `-auditlog` / `-metric` | 监控、追踪、审计与本地计数 |
+| `go-storage-lock-prometheus` / `-otel` / `-auditlog` | 监控、追踪与审计 |
 | `storage-lock-cli` / `go-storage-lock-skills` | 命令行工具与 Agent 协作命令 |
 | `storage-lock-http-api` / `storage-lock-grpc-api` / `storage-lock-ui` | 把锁暴露成服务与可视化控制台 |
 
