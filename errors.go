@@ -1,6 +1,10 @@
 package storage_lock
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/storage-lock/go-storage"
+)
 
 // ErrLockIdEmpty 参数相关的参数检查
 var (
@@ -31,14 +35,16 @@ var (
 	// ErrLockBusy 锁在被其它人持有着
 	ErrLockBusy = errors.New("lock busy")
 
-	// ErrLockAlreadyExists 锁已经存在，无法继续进行给定操作
-	ErrLockAlreadyExists = errors.New("lock already exists")
+	// ErrLockAlreadyExists 锁已经存在，无法继续进行给定操作。
+	// 别名到 go-storage 的同名哨兵（同一个错误对象）：Storage.CreateWithVersion 也返回它。
+	ErrLockAlreadyExists = storage.ErrLockAlreadyExists
 
 	// ErrUnlockFailed 锁释放失败，锁是自己的，但由于种种原因释放失败了
 	ErrUnlockFailed = errors.New("unlock failed")
 
-	// ErrLockNotFound 要操作的锁不存在，本来无一物，何处染尘埃，无法在不存在的锁上施加操作
-	ErrLockNotFound = errors.New("lock not found")
+	// ErrLockNotFound 要操作的锁不存在，本来无一物，何处染尘埃，无法在不存在的锁上施加操作。
+	// 别名到 go-storage 的同名哨兵（同一个错误对象）：Storage 层的 Get 也返回它。
+	ErrLockNotFound = storage.ErrLockNotFound
 
 	// ErrLockNotBelongYou 尝试释放不属于自己的锁，一般情况下不应该有这个错误，除非发生了越权操作
 	ErrLockNotBelongYou = errors.New("lock does not belong to this owner")
@@ -55,11 +61,11 @@ var (
 )
 
 var (
+	// ErrVersionMiss 版本未命中（CAS 比较失败）。
+	// 定义在 go-storage，这里只是别名（同一个错误对象），errors.Is 两边等价。
+	ErrVersionMiss = storage.ErrVersionMiss
 
-	// ErrVersionMiss 版本未命中，基于版本操作时比较常见的问题
-	ErrVersionMiss = errors.New("compare and set miss")
-
-	// ErrOwnerCanOnlyOne 锁的有拥有者只能有一个，这是尝试给锁指定了多个owner时会返回的错误
+	// ErrOwnerCanOnlyOne 锁的拥有者只能有一个，这是尝试给锁指定了多个 owner 时会返回的错误
 	ErrOwnerCanOnlyOne = errors.New("lock owner only one")
 )
 

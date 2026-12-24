@@ -12,6 +12,11 @@ require (
 	github.com/stretchr/testify v1.11.1
 )
 
+// 过渡期：ErrVersionMiss/ErrLockNotFound/ErrLockAlreadyExists 从 go-storage-lock 下沉到
+// go-storage，这里必须指向本地同名模块。发布 go-storage 新 tag 并升级本仓库的
+// go-storage 依赖后，删除这行 replace 即可，调用方无需任何改动（错误是同一对象）。
+replace github.com/storage-lock/go-storage => ../go-storage
+
 require (
 	github.com/davecgh/go-spew v1.1.1 // indirect
 	github.com/golang-infrastructure/go-pointer v0.0.5 // indirect

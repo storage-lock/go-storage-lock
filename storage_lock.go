@@ -2,6 +2,7 @@ package storage_lock
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/storage-lock/go-events"
 	go_storage "github.com/storage-lock/go-storage"
@@ -161,11 +162,18 @@ func (x *StorageLock) getLockInformation(ctx context.Context, e *events.Event, l
 
 	lockInformationJsonString, err := x.storageExecutor.Get(ctx, e.Fork(), lockId)
 	if err != nil {
+		// Get 的契约（见 go-storage Storage 接口）：记录不存在返回 ErrLockNotFound，
+		// 其它错误都是存储故障。两者必须分开：把故障当"不存在"会解锁抢占路径，
+		// 直接破坏互斥性（看到故障就以为锁是空的）。
+		if errors.Is(err, go_storage.ErrLockNotFound) {
+			e.Fork().AddAction(events.NewAction(ActionLockNotFoundError).AddPayload(storage_events.PayloadLockId, lockId)).Publish(ctx)
+			return nil, ErrLockNotFound
+		}
 		e.Fork().AddAction(events.NewAction(storage_events.ActionStorageGetError).SetErr(err).AddPayload(storage_events.PayloadLockId, lockId)).Publish(ctx)
 		return nil, err
 	}
 
-	// 查询不存在的锁
+	// 兼容旧实现：Get 返回 ("", nil) 的作法是历史遗留，仍按"不存在"处理。
 	if lockInformationJsonString == "" {
 		e.Fork().AddAction(events.NewAction(ActionLockNotFoundError).AddPayload(storage_events.PayloadLockId, lockId)).Publish(ctx)
 		return nil, ErrLockNotFound
