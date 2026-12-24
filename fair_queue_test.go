@@ -96,6 +96,13 @@ func TestFairQueueRejectsCuttingIn(t *testing.T) {
 	// 关闭公平的实例看到的是一条空闲记录，但它提交的 CAS 版本已经被队首的抢占推进，所以拿不到。
 	assert.ErrorIs(t, unfair.TryLock(ctx, "cutter"), ErrLockBusy)
 
+	// 到这里 cutter 已经被拒绝，插队不成立。队首随后的去向取决于它自己的重试节奏：
+	// 可能在 cancel 之前就按顺序拿到了锁（这是正确结果，拿到后要还回去），
+	// 也可能还在等待、被 cancel 打断。两种都不影响本条测试要证明的队列优先级。
 	cancel()
-	require.Error(t, <-done)
+	if err := <-done; err != nil {
+		require.ErrorIs(t, err, context.Canceled)
+	} else {
+		require.NoError(t, queued.UnLock(ctx, "queued"))
+	}
 }
