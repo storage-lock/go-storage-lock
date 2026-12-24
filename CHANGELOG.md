@@ -12,6 +12,16 @@
   支持 `DryRun` 与 `BatchSize` 截断。
 - `SweepRunner`：可启停的后台清理器，供 http-api / gRPC / cloud-api 复用同一套
   清理口径（`Start`/`Stop` 幂等，`Sweep`/`SweepStale`/`DryRun` 手动入口）。
+- `LatencyHistogram`：固定桶延迟直方图，零外部依赖。默认桶从 1ms 到 10s，
+  末桶为 `+Inf`（所有超出最大边界的样本归入其中），支持自定义边界
+  （`NewLatencyHistogram`）与 `Snapshot()` 导出。
+- `LockMetrics` 新增延迟观测：`LockMetricsSnapshot` 增加
+  `AcquireLatency`（从发起到成功拿到锁的耗时）与 `WaitDuration`（每次获取过程中
+  `ActionSleep` 累计休眠时长）两个分桶直方图。按事件树的 `RootID` 配对
+  Begin/Sleep/Success，失败的获取不产生样本也不会残留待配对状态。
+  `NewLockMetricsWithBuckets` 可自定义桶边界；`NewLockMetrics` 行为不变。
+- `LockMetricsSnapshot` 现在可以直接映射成 Prometheus histogram：
+  `Bounds`/`Counts`/`Sum`/`Count` 与 client_golang 的桶语义一致。
 
 ## v0.2.0
 
