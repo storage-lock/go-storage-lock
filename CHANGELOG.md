@@ -4,14 +4,6 @@
 
 ### 新增
 
-- `Sweep` / `SweepStale` / `SweepOptions` / `SweepResult`：僵尸锁清理。
-  默认 `Sweep` **只删已释放且超过保留期的墓碑**，绝不碰 `LockCount>0` 的记录；
-  `SweepStale` 是运维手动动作，额外清理"仍标记持有但租约过期超过窗口"的僵尸。
-  删除一律走 `DeleteWithVersion` 条件删除，并发重新持有导致版本变化时计为
-  `Failed` 而不报错。时间基准用 `Storage.GetTime`，不用本机时钟。
-  支持 `DryRun` 与 `BatchSize` 截断。
-- `SweepRunner`：可启停的后台清理器，供 http-api / gRPC / cloud-api 复用同一套
-  清理口径（`Start`/`Stop` 幂等，`Sweep`/`SweepStale`/`DryRun` 手动入口）。
 - `LatencyHistogram`：固定桶延迟直方图，零外部依赖。默认桶从 1ms 到 10s，
   末桶为 `+Inf`（所有超出最大边界的样本归入其中），支持自定义边界
   （`NewLatencyHistogram`）与 `Snapshot()` 导出。
@@ -22,6 +14,19 @@
   `NewLockMetricsWithBuckets` 可自定义桶边界；`NewLockMetrics` 行为不变。
 - `LockMetricsSnapshot` 现在可以直接映射成 Prometheus histogram：
   `Bounds`/`Counts`/`Sum`/`Count` 与 client_golang 的桶语义一致。
+
+## v0.3.0
+
+### 新增
+
+- `Sweep` / `SweepStale` / `SweepOptions` / `SweepResult`：僵尸锁清理。
+  默认 `Sweep` **只删已释放且超过保留期的墓碑**，绝不碰 `LockCount>0` 的记录；
+  `SweepStale` 是运维手动动作，额外清理"仍标记持有但租约过期超过窗口"的僵尸。
+  删除一律走 `DeleteWithVersion` 条件删除，并发重新持有导致版本变化时计为
+  `Failed` 而不报错。时间基准用 `Storage.GetTime`，不用本机时钟。
+  支持 `DryRun` 与 `BatchSize` 截断。
+- `SweepRunner`：可启停的后台清理器，供 http-api / gRPC / cloud-api 复用同一套
+  清理口径（`Start`/`Stop` 幂等，`Sweep`/`SweepStale`/`DryRun` 手动入口）。
 
 ## v0.2.0
 
