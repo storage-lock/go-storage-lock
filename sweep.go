@@ -30,6 +30,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/storage-lock/go-storage"
@@ -51,6 +52,12 @@ type SweepOptions struct {
 	// BatchSize 一轮最多删除多少条。0 表示使用 DefaultSweepBatchSize。
 	// 负数表示不限（运维一次性清理时用，但普通后台任务不应这么做）。
 	BatchSize int
+	// Prefix 非空时只处理 lock id 以该前缀开头的记录。
+	//
+	// 多租户共用一个存储时（每个租户在自己的 namespace 前缀下），
+	// 后台清理必须只扫自己的前缀，否则一个实例会删掉别的租户的墓碑——
+	// 虽然墓碑迟早都要删，但让 A 租户的运维动作影响 B 租户的数据是不可接受的。
+	Prefix string
 	// DryRun 为真时只统计符合条件记录，不执行任何删除。
 	// 运维先看"会删多少、删哪些"再决定要不要真删，是最安全的顺序。
 	DryRun bool
@@ -145,6 +152,9 @@ func sweep(ctx context.Context, storage storage.Storage, opts SweepOptions, stal
 	for iter.Next() {
 		info := iter.Value()
 		if info == nil || info.LockId == "" {
+			continue
+		}
+		if opts.Prefix != "" && !strings.HasPrefix(info.LockId, opts.Prefix) {
 			continue
 		}
 

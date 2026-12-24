@@ -30,6 +30,9 @@ type SweepRunnerOptions struct {
 	Interval time.Duration
 	// BatchSize 一轮最多删多少条，零值用 DefaultSweepBatchSize。
 	BatchSize int
+	// Prefix 非空时只清理该前缀下的记录。多租户共用存储时必须按租户设置，
+	// 否则一个实例会删掉别的租户的墓碑。
+	Prefix string
 	// Logger 默认 slog 默认 logger。
 	Logger *slog.Logger
 	// Observer 可选，每轮清理后回调（用于打点）。
@@ -134,6 +137,9 @@ func (r *SweepRunner) options(extra SweepOptions) SweepOptions {
 	out := extra
 	out.Retention = r.opts.Retention
 	out.BatchSize = r.opts.BatchSize
+	// 前缀是实例级的隔离边界，绝不能让单次调用覆盖：
+	// 一旦运维传了空前缀就能删掉别的租户的记录。
+	out.Prefix = r.opts.Prefix
 	return out
 }
 

@@ -381,3 +381,58 @@ func TestSweepRunnerDryRunAndStale(t *testing.T) {
 		t.Fatalf("want zombie swept, got %+v", res)
 	}
 }
+
+// TestSweepPrefixIsolation 验证 Prefix 只清理自己的命名空间。
+// 多租户共用一个存储时，A 租户的清理绝不能删掉 B 租户的墓碑。
+func TestSweepPrefixIsolation(t *testing.T) {
+	s, base := newSweepFixture()
+	for _, id := range []string{"tenant-a/old", "tenant-b/old"} {
+		putSweepRecord(t, s, id, &storage.LockInformation{
+			LockCount: 0, LeaseExpireTime: base.Add(-48 * time.Hour),
+		})
+	}
+
+	res, err := Sweep(context.Background(), s, SweepOptions{
+		Retention: time.Hour,
+		Prefix:    "tenant-a/",
+		Now:       fixedNow(base),
+	})
+	if err != nil {
+		t.Fatalf("sweep: %v", err)
+	}
+	if res.Swept != 1 || !hasID(res, "tenant-a/old") {
+		t.Fatalf("want only tenant-a/old swept, got %+v", res)
+	}
+	if _, err := s.Get(context.Background(), "tenant-b/old"); err != nil {
+		t.Fatalf("prefix isolation broken: tenant-b record deleted: %v", err)
+	}
+}
+
+// TestSweepRunnerPrefixScopesEverything 验证实例级前缀对每个入口都生效：
+// 即使调用方想全量 dry-run，也只能看到自己命名空间下的记录。
+func TestSweepRunnerPrefixScopesEverything(t *testing.T) {
+	s, base := newSweepFixture()
+	for _, id := range []string{"tenant-a/old", "tenant-b/old"} {
+		putSweepRecord(t, s, id, &storage.LockInformation{
+			LockCount: 0, LeaseExpireTime: base.Add(-48 * time.Hour),
+		})
+	}
+	runner, err := NewSweepRunner(SweepRunnerOptions{
+		Storage: s, Retention: time.Hour, Prefix: "tenant-a/",
+	})
+	if err != nil {
+		t.Fatalf("runner: %v", err)
+	}
+	res, err := Sweep(context.Background(), s, SweepOptions{
+		Retention: time.Hour, Prefix: runner.opts.Prefix, DryRun: true,
+	})
+	if err != nil {
+		t.Fatalf("dry run: %v", err)
+	}
+	if len(res.IDs) != 1 || res.IDs[0] != "tenant-a/old" {
+		t.Fatalf("runner prefix must scope the sweep, got %+v", res)
+	}
+	if _, err := s.Get(context.Background(), "tenant-b/old"); err != nil {
+		t.Fatalf("tenant-b record deleted: %v", err)
+	}
+}
