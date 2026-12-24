@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### 修复
+
+- 错误哨兵 `ErrVersionMiss` / `ErrLockNotFound` / `ErrLockAlreadyExists` 改为
+  `go-storage` 同名哨兵的别名（同一错误对象），依赖升级到 `go-storage v0.1.1`。
+  `errors.Is` 两边等价，调用方无需改动。
+- `getLockInformation`：只有 `errors.Is(err, ErrLockNotFound)` 才映射为"锁不存在"；
+  其它 Get 错误原样上抛。此前**任何** Get 错误（包括网络/权限/服务端故障）都会被
+  当成"锁不存在"——看到故障就以为锁是空的，会把抢占路径放开；同时故障路径的
+  `ActionStorageGetError` 事件也被吞掉。`("", nil)` 作为历史实现兼容仍按不存在处理。
+
 ### 新增
 
 - `LatencyHistogram`：固定桶延迟直方图，零外部依赖。默认桶从 1ms 到 10s，
