@@ -4,6 +4,8 @@
 
 `go-storage-lock` 抽象了一套建立在存储介质之上的分布式锁模型。正确性依赖底层 Storage 对同一 `lockId` 提供**线性一致的 CAS**，并提供可靠、单调且跨节点可协调的时间源；Watch/通知只用于优化等待，不是互斥性前提。
 
+生态全景（各后端能力矩阵、协调原语、服务端与 CLI 能力）见 [CURRENT_CAPABILITIES.md](CURRENT_CAPABILITIES.md)，由 `scripts/verify_capabilities.py` 从源码核对生成。
+
 ## 已具备能力
 
 - CAS + 租约的独占锁，支持同一 owner 重入。

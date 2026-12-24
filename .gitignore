@@ -3,3 +3,4 @@ coverage*.out
 coverage.html
 COVERAGE_*.md
 *.out
+__pycache__
