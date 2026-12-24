@@ -40,13 +40,54 @@ def body_after_brace(src, idx):
     return src[idx:i - 1]
 
 
+def strip_go_comments(text):
+    """去掉 Go 的行注释与块注释，避免注释里提到的能力名被当成声明。
+
+    这对本脚本很关键：为了向读者解释"为什么不声明 CapabilityCAS"，
+    实现里经常在方法体注释中直接写出该常量名，如果不过滤就会把
+    "不声明"读成"声明"，恰好把诚实声明翻成虚标。
+    """
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == "/" and i + 1 < n and text[i + 1] == "/":
+            while i < n and text[i] != "\n":
+                i += 1
+        elif c == "/" and i + 1 < n and text[i + 1] == "*":
+            end = text.find("*/", i + 2)
+            i = n if end < 0 else end + 2
+            out.append(" ")
+        elif c == '"':
+            # 字符串字面量原样保留（能力常量不会出现在字符串里，但避免误伤）
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            out.append(text[i:j + 1])
+            i = j + 1
+        elif c == "`":
+            j = text.find("`", i + 1)
+            j = n if j < 0 else j + 1
+            out.append(text[i:j])
+            i = j
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
 def caps_in(text):
-    return set(re.findall(r"Capability(%s)" % "|".join(CAPS), text))
+    return set(re.findall(r"Capability(%s)" % "|".join(CAPS), strip_go_comments(text)))
 
 
 def go_files(repo_dir):
     for root, _, files in os.walk(repo_dir):
-        if ".git" in root or "examples" in root:
+        # 按目录段判断，别用子串：早先写成 `"examples" in root`，既漏了单数的
+        # `example/`，又会把路径里恰好含 "examples" 的无关目录一并跳过。
+        # `example/` 下的 main.go 会以包外形式写 `postgresql_storage.PostgresqlStorage`，
+        # 被下游的"内嵌包装"正则误判成本仓内嵌了自己（wraps 字段填成自身）。
+        parts = root.split(os.sep)
+        if ".git" in parts or "vendor" in parts or "example" in parts or "examples" in parts:
             continue
         for f in files:
             if f.endswith(".go") and not f.endswith("_test.go"):
@@ -60,7 +101,7 @@ def scan(repo_dir):
     embedded = None
     conditional = False
     for path in go_files(repo_dir):
-        src = open(path, encoding="utf-8", errors="ignore").read()
+        src = strip_go_comments(open(path, encoding="utf-8", errors="ignore").read())
 
         for m in re.finditer(r"Capabilities\(\)\s*\[\][^{]*\{", src):
             body = body_after_brace(src, m.end())

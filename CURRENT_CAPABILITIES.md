@@ -1,6 +1,7 @@
 # 当前能力清单
 
-> **本文件是"现在有什么"的唯一入口。** 判定日期 2026-12-24。
+> **本文件是"现在有什么"的唯一入口。** 判定日期 2026-12-25（能力口径在这一轮审查后改过一次，
+> 详见 `go-storage/REVIEW_BACKENDS.md`）。
 > 所有数字都由 `scripts/verify_capabilities.py` 从源码核对生成，不引用旧报告：
 >
 > ```bash
@@ -35,17 +36,18 @@
 
 | 维度 | 数量 |
 |------|-----:|
-| 直接实现 | 35 |
+| 直接实现（自述能力） | 34 |
 | 条件能力（能力随注入的 `TimeProvider` 增减） | 2（`go-berkeleydb-storage`、`go-hbase-storage`） |
 | S3 兼容包装（内嵌 `go-s3-storage`） | 16 |
-| **声明 `CAS` + `ReliableTime`，核心库允许建锁** | **50** |
-| 声明 `AtomicDelete`（释放走条件删除而非墓碑降级） | 14 |
+| 无法自述也无委托（`Capabilities()` 返回空） | 1（`go-firebase-storage`） |
+| **声明 `CAS` + `ReliableTime`，核心库允许建锁** | **49** |
+| 声明 `AtomicDelete` | 12 |
 | 声明 `AtomicBatch`（支持 `MultiLock` 全有全无） | 1（`go-memory-storage`） |
-| 声明 `Watch`（原生变更通知，等待可被唤醒） | 52 |
+| 声明 `Watch` | 52 |
 
-### 允许建锁的 50 个后端
+### 允许建锁的 49 个后端
 
-`access` `bos` `cassandra` `ceph` `dameng` `db2` `dynamodb` `etcd` `fastdfs`
+`access` `cassandra` `ceph` `dameng` `db2` `dynamodb` `etcd` `fastdfs`
 `filesystem` `firebird` `glusterfs` `hdfs` `http` `juicefs` `kodo` `ks3` `kv`
 `ledisdb` `leofs` `leveldb` `mariadb` `memcache` `memory` `minio` `mongodb`
 `moosefs` `mysql` `object-based` `obs` `oceanbase` `oracle` `oss` `percona`
@@ -53,22 +55,54 @@
 `sqlserver` `sybase` `teradata` `tidb` `us3` `uss` `zenko` `zookeeper`
 （前缀统一 `go-`，后缀统一 `-storage`）
 
-### 不能直接建锁的 3 个后端
+比上一版少了 `bos`：BOS 的对象更新**没有 `If-Match` 条件头**，`UpdateWithVersion`
+是"读版本 → 无条件覆盖写"，不是一次线性一致提交，因此本仓不声明 `CAS`
+（创建侧的 `x-bce-forbid-overwrite` 是真原子的，但半套 CAS 不能当 CAS 用）。
+
+### 不能直接建锁的 4 个后端
 
 | 后端 | 缺什么 | 什么时候能用 |
 |------|--------|--------------|
-| `go-berkeleydb-storage` | 默认没有 `ReliableTime`：没服务端时钟 | 注入经过验证的 `TimeProvider` 后可用 |
+| `go-berkeleydb-storage` | 默认没有 `ReliableTime`：没有服务端时钟 | 注入经过验证的 `TimeProvider` 后可用 |
 | `go-hbase-storage` | 同上 | 同上 |
-| `go-firebase-storage` | 无 `CAS`（`UpdateWithVersion` 是 GET 再 PUT，有竞态窗口）；无 `ReliableTime`；无 `Watch` | **不可用作锁后端**，`NewStorageLock` 会直接拒绝 |
+| `go-bos-storage` | 无 `CAS`：更新没有 `If-Match` 条件头，读版本与覆盖写之间有竞态窗口 | **不可用作锁后端**（换介质，或等 SDK 暴露条件更新） |
+| `go-firebase-storage` | 声明为空：无 `CAS`（`UpdateWithVersion` 是 GET 再 PUT）、无 `ReliableTime`、无 `Watch`、无 `AtomicDelete`（原来那项是虚标，已摘） | **不可用作锁后端**，`NewStorageLock` 会直接拒绝；CLI 里仍可选，用于观察/清理历史记录 |
 
 > 能力是接口自述，不是证明。跨主机使用前必须按 `go-storage-lock/README.md`
 > 的部署约束逐实现、逐拓扑验证（复制、故障切换、时钟）。
+> 逐后端的实测结论（含每个后端的 `Capabilities()` 行号、CAS/Watch 的真实实现方式）
+> 见 `go-storage/REVIEW_BACKENDS.md`。
 
-### 14 个非原子删除的后果
+### `Watch` 的真实含义：只有 2 个是原生推送
 
-`Object` 类（S3/OSS/OBS/BOS 等）没有条件删除，释放降级为写墓碑
-（`UpdateWithVersion` 写 `LockCount=0`）。**互斥性不受影响**，只是记录会一直留到
-`Sweep` 清理。这正是 `LockCount==0` 记录存在的原因，也是 `fencing token` 不回退的保证。
+52 个后端声明 `CapabilityWatch`，但**实测只有 `go-etcd-storage`（`clientv3.Watch`）与
+`go-redis-storage`（Pub/Sub，失败退 keyevent）是服务端原生通知**；其余 50 个（含全部 SQL、
+全部对象存储、全部 S3 包装、`zookeeper`/`mongodb`/`postgresql`/`memcache` 等）都是
+`NewPollingLockWatcher(500ms)` 轮询。两者对上层等价（都能在变更后 ~500ms 内唤醒等待者），
+但**任何文档说"原生变更通知"都是错的**。`Capabilities()` 里 `Watch` 的语义是
+"具备变更检测并唤醒等待者的能力"，不承诺推送方式。
+
+### AtomicDelete：12 个（原 14 个里有 2 个是虚标）
+
+`cassandra` `dynamodb` `etcd` `filesystem` `http` `kv` `ledisdb` `leveldb`
+`memory` `redis` `rocksdb` `zookeeper` —— 都是"检查版本与删除在同一次存储访问内完成"。
+
+摘掉的两项：`go-firebase-storage`（GET → 无条件 DELETE 两步）、
+`go-memcache-storage`（"CAS 写删除标记 + 另一次 DEL"两步，失败会留幽灵记录，源码注释已写明）。
+Object 类（`s3`/`oss`/`obs`/`bos`）从来不声明。
+
+> 重要：**核心库目前不消费 `CapabilityAtomicDelete`**（`SupportsAtomicDelete` 无调用方）。
+> `UnLock` 一律走墓碑 `UpdateWithVersion` 把 `LockCount` 置 0，`DeleteWithVersion`
+> 只在 `Sweep` 里使用。所以上面的声明只影响清单准确性，不影响运行时行为；
+> `go-storage/storage.go` 里"支持时释放走 DeleteWithVersion"的注释与实际实现不符，
+> 已在 `REVIEW_CONTRACTS.md` 记录。
+
+### 非原子删除的后果（40 个后端）
+
+没有 `AtomicDelete` 的后端释放都降级为写墓碑（`UpdateWithVersion` 写 `LockCount=0`）。
+**互斥性不受影响**，只是记录会一直留到 `Sweep` 清理。这正是 `LockCount==0`
+记录存在的原因，也是 `fencing token` 不回退的保证。
+
 
 ---
 
@@ -85,7 +119,7 @@
 | fencing token | `GetFencingToken` |
 | 回调式持锁 | `WithLock`（丢锁时取消业务 ctx，`ErrLockLost`） |
 | 元数据 | `NewStorageLockWithMetadata` / `AttachMetadata` |
-| 跨实例订阅 | `Subscribe` / `Unsubscribe`（有 `LockWatchable` 时走存储原生 Watch） |
+| 跨实例订阅 | `Subscribe` / `Unsubscribe`（靠 `LockWatchable` 类型断言订阅存储变更；仅 etcd/Redis 为原生通知，其余为 500ms 轮询） |
 | 跨进程公平队列 | `Fair: true`、`FairLock`、`fair_waiter_lifetime.go`（`Until` 截止 + 剔除） |
 | 多锁全有全无 | `MultiLock`（需存储声明 `AtomicBatch`） |
 | 选主 | `LeaderElection.Campaign` / `Resign` / `Leader` / `Observe` |
@@ -131,8 +165,9 @@ CLI 直接支持的后端（`--storage` 可选值，含 `-storage` 全名与简�
 `cloud` `firebase` `mariadb` `memory` `mongodb` `mysql` `postgresql` `redis`
 `sqlserver` `sqlite3` `tidb`
 
-> `firebase` 在 CLI 里可以选，能读写锁记录，但**建锁会被核心库拒绝**：它不声明
-> `CAS`（见上文"不能直接建锁的 3 个后端"）。这是刻意保留的通道，用于观察/清理历史记录。
+> `firebase` 在 CLI 里可以选，能读写锁记录，但**建锁会被核心库拒绝**：它
+> `Capabilities()` 返回空（见上文"不能直接建锁的 4 个后端"）。这是刻意保留的通道，
+> 用于观察/清理历史记录。
 
 ### CLI 的 16 个 skills 子命令
 
@@ -152,7 +187,8 @@ CLI 直接支持的后端（`--storage` 可选值，含 `-storage` 全名与简�
 | RedLock / 多副本 quorum | 分区、异步复制、进程暂停下无法证明线性一致 ownership |
 | 物理删除墓碑当"强制解锁" | 会让 fencing token 回流、产生 ABA |
 | 用 `LockCount`/重入计数表达信号量 | 单记录只有一个 owner 与重入深度，表达不了槽位集合；用 `coordination.Semaphore` |
-| 无 CAS 的介质宣称可用 | `go-firebase-storage` 已如实只声明 `AtomicDelete`，核心库会拒绝 |
+| 无 CAS 的介质宣称可用 | `go-firebase-storage` 的 `Capabilities()` 已如实返回空、`go-bos-storage` 不声明 `CAS`，核心库都会拒绝 |
+| 把"轮询 Watch"写成"原生变更通知" | 只有 etcd/Redis 是原生推送；`Capabilities()` 里的 `Watch` 只承诺"能检测变更并唤醒"，不承诺推送方式 |
 
 ---
 
@@ -162,3 +198,8 @@ CLI 直接支持的后端（`--storage` 可选值，含 `-storage` 全名与简�
 - 新增后端仓 → 必须实现 `Capabilities()` 并如实声明；缺 CAS 就不要声明 CAS。
 - 新增核心 API → 同时更新 `go-storage-lock/CHANGELOG.md` 与本文"核心能力"表。
 - 历史报告不要改结论，只在文首加指向本文的提示。
+- 后端实现的逐条结论在 `go-storage/REVIEW_BACKENDS.md`，两者数字必须同步。
+- 已知限制（跨仓不改）：`ReliableTime` 在无服务端时钟的介质上靠本机时间代偿、
+  9 个 `go-*-locks` 封装硬编码注入 `LocalTimeProvider`、SQL 家族 `GetTime` 仅秒级、
+  `List` 迭代器无法携带单条坏记录的错误（`sweep` 等四个调用方也不检查）；
+  详见 `REVIEW_BACKENDS.md` §3 与 §7。
