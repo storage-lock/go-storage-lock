@@ -12,6 +12,11 @@
   支持 `DryRun` 与 `BatchSize` 截断。
 - `SweepRunner`：可启停的后台清理器，供 http-api / gRPC / cloud-api 复用同一套
   清理口径（`Start`/`Stop` 幂等，`Sweep`/`SweepStale`/`DryRun` 手动入口）。
+
+## v0.2.0
+
+### 新增
+
 - `StorageLockWithMetadata.AttachMetadata`：给已持有的锁原子地附加/替换 `Extra`，
   不必为了写元数据重新走一遍获取流程（那会推进 fencing 版本、改变 `LockCount`）。
 - `NewStorageLockWithMetadataOptions`：用调用方给定的选项构造带元数据的锁。
