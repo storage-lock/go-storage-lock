@@ -200,6 +200,47 @@ CLI 直接支持的后端（`--storage` 可选值，含 `-storage` 全名与简�
 - 历史报告不要改结论，只在文首加指向本文的提示。
 - 后端实现的逐条结论在 `go-storage/REVIEW_BACKENDS.md`，两者数字必须同步。
 - 已知限制（跨仓不改）：`ReliableTime` 在无服务端时钟的介质上靠本机时间代偿、
-  9 个 `go-*-locks` 封装硬编码注入 `LocalTimeProvider`、SQL 家族 `GetTime` 仅秒级、
+  SQL 家族 `GetTime` 仅秒级、
   `List` 迭代器无法携带单条坏记录的错误（`sweep` 等四个调用方也不检查）；
   详见 `REVIEW_BACKENDS.md` §3 与 §7。
+
+---
+
+## 七、抽象层与封装层审查结论（T2~T4）
+
+逐条结论都在 `go-storage/` 下的审查文档里，本节只放"用户选型要看的那几条"。
+
+| 主题 | 结论 | 详见 |
+|------|------|------|
+| `Storage` 接口 10 个方法 + 5 个能力位 | 合格：能力自述与实现一致（53 后端逐个核过），错误哨兵统一（`ErrLockNotFound` / `ErrVersionMiss` / `ErrLockAlreadyExists` / `ErrLockBusy`） | `REVIEW_CONTRACTS.md` §2、`REVIEW_BACKENDS.md` §2 |
+| SQL 公共基类（`go-sql-based-storage`） | 合格：条件更新/Create 冲突/缺行语义三处口径统一；`Capabilities()` 只声明 CAS+ReliableTime+Watch，不虚标 `AtomicDelete` | `REVIEW_FACTORY_AND_LOCKS.md` §1 |
+| `go-sqldb-storage` 工厂分发 | 只识别 mysql/pq/mssql/sqlite3 四种 `*sql.DB` 驱动；oracle/db2/sybase 等**必须**走各自 storage 构造，不要塞给这个工厂 | `REVIEW_FACTORY_AND_LOCKS.md` §2 |
+| 26 个 `go-*-locks` 便利封装 | 都是薄封装，不自行降低一致性要求；时间源可注入（`SetDefaultTimeProvider` + `*WithStorageOptions` 入口），8 个此前缺透传入口的仓已补 | `REVIEW_FACTORY_AND_LOCKS.md` §3、§5 |
+| 时间源口径 | 默认时间源与 `StorageLockOptions.TimeProvider` 是**两个不同入口**：前者进 Storage（决定墓碑/租约时间戳基准），后者进锁算法。Sweep 用的是 `storage.GetTime`，所以"时间源要可控"必须落到 Storage 层 | `REVIEW_FACTORY_AND_LOCKS.md` §5.1 |
+| 遗留（不影响互斥，影响运维语义） | 工厂 `Shutdown` 关闭连接三向不一致（固定 sqldb 管理器关 `*sql.DB`；gorm/xorm 管理器空实现；S3 系只清引用）；`HealthCheckable` 已接入 HTTP API `/health`（存储实现尚未实现该接口，`health_storage=unsupported`） | `REVIEW_FACTORY_AND_LOCKS.md` §3.2、§7 |
+
+### 语义套件实测覆盖（2026-12-25）
+
+真实介质 + 本地介质一起跑 `go-storage-lock-test` 的六套语义用例（互斥/可重入/租约过期/
+看门狗续租/并发竞争/非持有者解锁/读写锁/写意图/升级降级/订阅/公平队列/所有权/fencing/
+墓碑/生命周期/观测 API），每个后端 **34 个子用例**：
+
+| 介质 | 结果 | 用时 |
+|------|------|------|
+| Redis 7（原生 Pub/Sub Watch） | PASS | 12.18s |
+| LevelDB（文件） | PASS | 11.78s |
+| etcd v3.5（原生 Watch） | PASS | 12.66s |
+| MySQL 8 | PASS | 12.62s |
+| PostgreSQL 15 | PASS | 12.79s |
+| memcached 1.6（无服务端时钟，注入本机时间源） | PASS | 12.04s |
+| ZooKeeper 7.4 | PASS | 12.71s |
+| MongoDB 7 | PASS | 12.42s |
+| memory / filesystem / sqlite3（根模块 `TestLocalBackends`） | PASS | 37.82s（三个后端串行） |
+
+8 个服务后端 = 272 个子用例全过（`integration` 模块，`-run` 八个 Test 名，退出码 0）。
+未覆盖（本机无实例或缺镜像）：S3 族（需 minio）、Cassandra、DynamoDB、OSS/OBS/BOS、HDFS 系、
+RocksDB（需 `librocksdb`）、LedisDB（镜像已下线）；它们的实现细节结论见 `REVIEW_BACKENDS.md`。
+
+> 跑法：`cd go-storage-lock-test/integration`，用工作区模式（`GOWORK=<workspace>/go.work`，
+> 该嵌套模块的 `go.sum` 在 `.gitignore` 里、只靠工作区解析依赖），按
+> `STORAGE_LOCK_*` 环境变量指向实例，`go test -run 'Test<介质>StorageLockSemantics' .`。
