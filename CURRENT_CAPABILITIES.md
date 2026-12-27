@@ -11,13 +11,24 @@
 > 仓库里的 `COVERAGE_*REPORT.md`、`分布式锁能力与业界上限对照.md`、
 > `DISTRIBUTED_COORDINATION_IMPLEMENTATION_REPORT.md` 都是**历史审计记录**，
 > 只作溯源参考，结论以本文件与源码为准。
+>
+> 「现在有什么」看本文；「还差什么」看 [`DISTRIBUTED_LOCK_GAP_ANALYSIS.md`](DISTRIBUTED_LOCK_GAP_ANALYSIS.md)
+> （2026-12-28 复核，含 P0/P1/P2 缺口分级与实测缺陷）。两份文件数字必须同步。
 
 ## 一句话结论
 
 核心锁原语完备（独占/读写/公平队列/看门狗/fencing/墓碑/清理/指标）；
 协调原语（信号量、选主、限流、队列、once、计数器、原子长整型）在
-`go-storage-lock-coordination`；服务端（HTTP/gRPC/Cloud）、CLI 与 Agent skills 已对齐
-多租户、限流、指标与清理。**不实现 RedLock**（理由见 `go-storage-lock/README.md` 能力边界）。
+`go-storage-lock-coordination`；服务端（HTTP/Cloud）、CLI 与 Agent skills 已对齐
+多租户、限流、指标与清理（gRPC 仓只到核心逻辑层，见下）。**不实现 RedLock**（理由见 `go-storage-lock/README.md` 能力边界）。
+
+已知未补齐的三条（详见 [`DISTRIBUTED_LOCK_GAP_ANALYSIS.md`](DISTRIBUTED_LOCK_GAP_ANALYSIS.md)）：
+
+1. `MultiLock` 的跨 key 全有全无只有 `go-memory-storage` 实现了 `AtomicBatch`，其它介质上会被拒绝；
+2. 租约仍是客户端写的绝对时间戳（etcd 未接 `clientv3.Lease`、Redis 未用 TTL、ZK 未用临时节点），
+   对应「过期不依赖壁钟」这一条仍是部分具备；
+3. `storage-lock-grpc-api` 只有服务端核心逻辑与 proto，**没有 gRPC 传输实现**（`go.mod` 无 grpc-go、无 `gen/`）；
+   `LeaderElection.IsLeader()` 在失主后不回退（2026-12-28 实测）。
 
 ---
 
@@ -121,9 +132,9 @@ Object 类（`s3`/`oss`/`obs`/`bos`）从来不声明。
 | 元数据 | `NewStorageLockWithMetadata` / `AttachMetadata` |
 | 跨实例订阅 | `Subscribe` / `Unsubscribe`（靠 `LockWatchable` 类型断言订阅存储变更；仅 etcd/Redis 为原生通知，其余为 500ms 轮询） |
 | 跨进程公平队列 | `Fair: true`、`FairLock`、`fair_waiter_lifetime.go`（`Until` 截止 + 剔除） |
-| 多锁全有全无 | `MultiLock`（需存储声明 `AtomicBatch`） |
-| 选主 | `LeaderElection.Campaign` / `Resign` / `Leader` / `Observe` |
-| 清单查询 | `ListLocks` / `ListHeldLocks` / `CountLocks`（支持 `prefix`） |
+| 多锁全有全无 | `MultiLock`（需存储声明 `AtomicBatch`；**目前只有 memory 满足**，其它介质创建即被拒，见差距清单 P0-3） |
+| 选主 | `LeaderElection.Campaign` / `Resign` / `Leader` / `Observe`（**失主后 `IsLeader()` 不回退**，见差距清单 P0-1） |
+| 清单查询 | `ListLocks` / `ListHeldLocks` / `CountLocks`（支持 `prefix`；**`ListHeldLocks` 仍用本机 `time.Now` 判租约**，见差距清单 P0-5） |
 | **墓碑/僵尸清理** | `Sweep` / `SweepStale` / `SweepRunner`（默认只删超保留期墓碑） |
 | **进程内指标** | `LockMetrics`：计数 + `AcquireLatency` / `WaitDuration` 固定桶直方图 |
 | 本地进程内排队 | `LocalOrderedLock`（不提供跨进程公平，勿与 `Fair` 混淆） |
@@ -152,7 +163,7 @@ Object 类（`s3`/`oss`/`obs`/`bos`）从来不声明。
 | 组件 | 仓库 | 已具备 |
 |------|------|--------|
 | HTTP API | `storage-lock-http-api` v0.3.0 | 租户/命名空间前缀隔离、按 IP/租户限流（429 + `Retry-After`）、`/metrics`、`/admin/sweep`（token 鉴权）、后台清理、`/health` |
-| gRPC API | `storage-lock-grpc-api` v0.2.0 | 命名空间隔离、按租户/owner 限流（`ResourceExhausted`）、`Inspect`/`List`/`Sweep`、可选 `/metrics`、后台清理 |
+| gRPC API | `storage-lock-grpc-api` v0.2.0 | **只提供服务端核心逻辑与 proto 定义，不含 gRPC 传输实现**（`go.mod` 无 `google.golang.org/grpc`、无生成代码、无 `grpc.NewServer`）；已具备命名空间隔离、按租户/owner 限流、`Inspect`/`List`/`Sweep`、可选 `/metrics`、后台清理 |
 | Cloud API | `storage-lock-cloud-api` | HMAC 租户模型、签名发现文档、多节点共用存储 |
 | CLI | `storage-lock-cli` v0.2.5 | 16 个 `skills` 子命令 + 存储无关后端选择 + 单行 JSON 契约 |
 | Agent skills | `go-storage-lock-skills` | 5 个 SKILL.md（lock / with-lock / leader-election / semaphore / coordination） |
@@ -189,6 +200,8 @@ CLI 直接支持的后端（`--storage` 可选值，含 `-storage` 全名与简�
 | 用 `LockCount`/重入计数表达信号量 | 单记录只有一个 owner 与重入深度，表达不了槽位集合；用 `coordination.Semaphore` |
 | 无 CAS 的介质宣称可用 | `go-firebase-storage` 的 `Capabilities()` 已如实返回空、`go-bos-storage` 不声明 `CAS`，核心库都会拒绝 |
 | 把"轮询 Watch"写成"原生变更通知" | 只有 etcd/Redis 是原生推送；`Capabilities()` 里的 `Watch` 只承诺"能检测变更并唤醒"，不承诺推送方式 |
+| 把"核心逻辑层"写成"gRPC 服务已可用" | `storage-lock-grpc-api` 不含传输实现；要跑 gRPC 需自行接传输层，见差距清单 P1-4 |
+| 倒计时闩 / 栅栏 / 条件变量 | 单 owner + 重入计数模型表达不了参与者集合、屏障代际与 broken 状态（`go-storage-lock-coordination/README.md:20`） |
 
 ---
 
