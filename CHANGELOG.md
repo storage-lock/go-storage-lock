@@ -4,6 +4,14 @@
 
 ### 修复
 
+- `LeaderElection` 在确认失主后 `IsLeader()` 仍为 `true`：`Campaign` 之前从未把
+  核心锁的 `OnLockLost` 接到选举状态上，`forwardLeaderInfo` 也只在记录上
+  `LockCount==0` 时推空值、从不改写本地身份。结果是 leader 的记录被删除或被别的
+  进程接管后，`Leader()` 已经返回新 leader 或 `ErrLockNotFound`、`Observe` 也收到
+  了通知，旧 leader 的 `if le.IsLeader()` 业务守护却仍在执行，与接管方同时干活。
+  现在构造选举时串联 `OnLockLost → markLost`（清 `isLeader` 并只推一次空值，
+  幂等、非阻塞），转发路径也按记录归属判定；调用方自己提供的 `OnLockLost` 被保留
+  并继续调用。新增 `NewLeaderElectionWithOptions` 以便调整租约时长。
 - 错误哨兵 `ErrVersionMiss` / `ErrLockNotFound` / `ErrLockAlreadyExists` 改为
   `go-storage` 同名哨兵的别名（同一错误对象），依赖升级到 `go-storage v0.1.1`。
   `errors.Is` 两边等价，调用方无需改动。
