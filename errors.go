@@ -58,6 +58,11 @@ var (
 	// ErrNotYourTurn 公平锁的排队顺序还没轮到这个持有者。
 	// 锁空闲不等于可以获取，排在前面的等待者退出之前都会返回这个错误。
 	ErrNotYourTurn = errors.New("fair lock queue has not reached this owner")
+
+	// ErrQueryClockUnavailable 查询锁状态时无法从存储读取可靠时间。
+	// ListHeldLocks/CountLocks 判定租约是否过期必须用存储时间（多机时钟可能偏移），
+	// 存储读不到时间时不退回本机时钟，而是把这个错误交给调用方。
+	ErrQueryClockUnavailable = errors.New("query requires a storage clock but storage GetTime failed")
 )
 
 var (
