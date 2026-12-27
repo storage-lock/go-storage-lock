@@ -206,7 +206,10 @@ func (x *StorageLock) lockExpired(ctx context.Context, e *events.Event, lockId, 
 		carried = removeWaiter(information.Waiters, ownerId, waiterModeWrite)
 	}
 
-	// 过期的锁认为是失效了，除了lockId其它都跟之前不一样了
+	// 过期的锁认为是失效了，除了lockId其它都跟之前不一样了。
+	// Extra 是调用方随锁保存的元数据（见 LockMetadata / AttachMetadata），
+	// 它描述的是这条记录所保护的业务对象，而不是前一个持有者，所以换人时保留。
+	// 队列类原语把元素内容放在 Extra 里，靠它跨租约存活。
 	newLockInformation := &storage.LockInformation{
 		LockId:          lockId,
 		OwnerId:         ownerId,
@@ -215,6 +218,7 @@ func (x *StorageLock) lockExpired(ctx context.Context, e *events.Event, lockId, 
 		LockBeginTime:   storageTime,
 		LeaseExpireTime: storageTime.Add(x.options.LeaseExpireAfter),
 		Waiters:         carried,
+		Extra:           cloneLockInformation(information).Extra,
 	}
 	e.AddAction(events.NewAction(ActionLockExpired).AddPayload(storage_events.PayloadLockInformation, newLockInformation))
 

@@ -142,3 +142,57 @@ func TestAttachMetadataKeepsCallerLease(t *testing.T) {
 		t.Fatalf("元数据未写入，得到 %q", got)
 	}
 }
+
+// TestMetadataSurvivesExpiryTakeover 锁的 Extra 必须跟着记录走，而不是跟着持有者走。
+//
+// 场景：A 持有一个带元数据的锁后崩溃，租约到期；B 抢占这条记录。
+// 抢占路径（lockExpired）把 OwnerId/租约/重入计数全部重建成 B 的，
+// 业务元数据（"这条记录保护的是什么对象"）不能跟着一起被清空，
+// 否则 B 拿到锁后无从知道自己在保护什么。
+//
+// 队列类原语（go-storage-lock-coordination 的 Queue/DelayedQueue）把元素
+// 内容放在 Extra 里靠租约交接存活，这条性质是它们正确性的前提。
+func TestMetadataSurvivesExpiryTakeover(t *testing.T) {
+	ctx := context.Background()
+	clock := newMockSubscribeTimeProvider(time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC))
+	store := newMockSubscribeStorage()
+	lockID := "metadata-takeover"
+	options := NewStorageLockOptionsWithLockId(lockID).
+		SetTimeProvider(clock).
+		SetLeaseExpireAfter(3 * time.Second).
+		SetDisableWatchDog(true).
+		SetVersionMissRetryInterval(time.Millisecond)
+
+	holder, err := NewStorageLockWithOptions(store, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapped := &StorageLockWithMetadata{StorageLock: holder}
+	if err := wrapped.LockWithMetadata(ctx, "owner-a", &LockMetadata{Extra: map[string]string{"payload": "job-42"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// owner-a 崩溃：不释放，时钟走过租约。
+	clock.Advance(4 * time.Second)
+
+	taker, err := NewStorageLockWithOptions(store, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := taker.Lock(ctx, "owner-b"); err != nil {
+		t.Fatal(err)
+	}
+	status, err := taker.Inspect(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Information.OwnerId != "owner-b" {
+		t.Fatalf("takeover owner = %q", status.Information.OwnerId)
+	}
+	if got := status.Information.Extra["payload"]; got != "job-42" {
+		t.Fatalf("takeover 丢掉了 Extra[payload]，得到 %q（记录 %#v）", got, status.Information.Extra)
+	}
+	if err := taker.UnLock(ctx, "owner-b"); err != nil {
+		t.Fatal(err)
+	}
+}
