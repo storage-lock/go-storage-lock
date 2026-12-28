@@ -1,7 +1,7 @@
 # 当前能力清单
 
-> **本文件是"现在有什么"的唯一入口。** 判定日期 2026-12-28（T2~T8 修复轮之后复核；能力口径的
-> 最近一次大改见 `go-storage/REVIEW_BACKENDS.md`）。
+> **本文件是"现在有什么"的唯一入口。** 判定日期 2026-12-29（T2~T8 修复轮 + P0-4 记录级租约之后复核；
+> 能力口径的最近一次大改见 `go-storage/REVIEW_BACKENDS.md`）。
 > 所有数字都由 `scripts/verify_capabilities.py` 从源码核对生成，不引用旧报告：
 >
 > ```bash
@@ -22,13 +22,17 @@
 `go-storage-lock-coordination`；服务端（HTTP/Cloud）、CLI 与 Agent skills 已对齐
 多租户、限流、指标与清理（gRPC 仓只到核心逻辑层，见下）。**不实现 RedLock**（理由见 `go-storage-lock/README.md` 能力边界）。
 
-已知未补齐的两条（详见 [`DISTRIBUTED_LOCK_GAP_ANALYSIS.md`](DISTRIBUTED_LOCK_GAP_ANALYSIS.md)）：
+已知未补齐的问题（详见 [`DISTRIBUTED_LOCK_GAP_ANALYSIS.md`](DISTRIBUTED_LOCK_GAP_ANALYSIS.md)）：
 
-1. 租约仍是客户端写的绝对时间戳（etcd 未接 `clientv3.Lease`、Redis 未用 TTL、ZK 未用临时节点），
-   对应「过期不依赖壁钟」这一条仍是部分具备（P0-4）；
-2. HTTP/Cloud 服务端只暴露互斥锁（已带 `fair`），信号量/队列/once/计数器/限流还没有端点（P1-2 剩余部分）。
+1. ~~HTTP/Cloud 服务端只暴露互斥锁~~ **P1-2 已于 2026-12-29 补齐**：HTTP API `/coordination/{semaphore,queue,once,counter,ratelimit}/...`、
+   Cloud API `/api/v1/{同名单数}/...`，契约见两仓 README，端到端测试 14 条。
+2. P0-4 已在 **etcd / Redis** 两种介质上落地记录级服务端租约（见下文「服务端租约」），
+   但**其余 47 个可建锁后端仍只有客户端写进记录的绝对时间戳**；ZooKeeper 未接临时节点。
+   所以 `C2`（过期不用客户端壁钟）的状态是**「etcd/Redis 具备，其余部分」**，不是全线具备。
+   etcd 无服务端时间 API（`LeaseTimeToLive` 响应里没有 `Now` 字段，只能由 GrantedTTL 与剩余 TTL
+   反推，实测误差≈1s），因此本仓**不宣称** `GetTime` 取集群时间——租约边界仍由 `GetTime` 决定。
 
-2026-12-28 修复轮（T2~T8）已补齐的旧缺口：`MultiLock` 的 `AtomicBatch` 从只有 memory 扩到
+2026-12-28 修复轮（T2~T8）+ 2026-12-29 的 P0-4/P1-2 已补齐的旧缺口：`MultiLock` 的 `AtomicBatch` 从只有 memory 扩到
 memory/etcd/redis 三种介质；`Queue`/`DelayedQueue` 的 FIFO、时间源与 payload 竞态；`ListHeldLocks` 的本机时钟；
 `LeaderElection.IsLeader()` 失主后回退；`storage-lock-grpc-api` 真实 gRPC 传输层；Java/Python 客户端的读锁与 `wait`/`fair`。
 
@@ -109,6 +113,41 @@ Object 类（`s3`/`oss`/`obs`/`bos`）从来不声明。
 > 只在 `Sweep` 里使用。所以上面的声明只影响清单准确性，不影响运行时行为；
 > `go-storage/storage.go` 里"支持时释放走 DeleteWithVersion"的注释与实际实现不符，
 > 已在 `REVIEW_CONTRACTS.md` 记录。
+
+### 服务端租约：记录级 TTL 只做兜底（2026-12-29，P0-4）
+
+`go-etcd-storage` 与 `go-redis-storage` 会给**记录本身**挂上介质自己的服务端计时器，
+到期由介质删除，不再只靠"客户端写进记录的绝对时间戳"：
+
+| 介质 | 机制 | 默认 | 关键代码 |
+|------|------|------|----------|
+| etcd | 记录级 `clientv3.Lease`，`Put WithLease` 与 CAS 同一 `Txn`；`LeaseTTL` 0=只给 `LockCount>0` 的记录挂、>0=全部、<0=关闭 | held-only | `go-etcd-storage/etcd_lease.go`、`etcd_storage.go` |
+| Redis | Lua 里 `PEXPIRE`/`PERSIST`（`createScript`/`updateScript`/`batchScript`），剩余毫秒用 Redis `TIME` 计算 | 开启 | `go-redis-storage/redis_storage.go` |
+
+口径（四句话）：
+
+1. **租约按"整租期"派生，不是按剩余租期**：`TTL = max(剩余租期, 记录租期长度[, RecordTTLGrace]) + slack`，
+   即"距这一次写入至少再活一个完整租期"。删除点永远是"最后一次写入之后一个租期"，
+   数学上晚于记录自己声明的到期点（宁晚勿早的严格形式）。之所以不能只用剩余租期：
+   那样每次写入都会把记录截到自己的到期点，到期那一刻别人的接管写落在租约删除之后，
+   记录已不存在——核心会走 `lockNotExists` 把版本号写回 1，fencing 令牌回退；
+   队列元素被认领后超过一个小租期没重写，会连同 payload 一起消失
+   （2026-12-29 实测：`go-storage-lock-coordination` 的 T5 队列语义在 Redis 上因此失败，
+   改成本规则后 PASS）。etcd 的 `LockBeginTime` 就是租期起点；Redis 记录不带它，
+   因此以 `RecordTTLGrace`（默认 60s）作下限。
+
+2. **到期删除是真实删除**：存储层能做的只有兜底——持有者崩溃或被长暂停、且无人续租时，
+   介质替它把记录清掉，其它参与者不必再靠自己的壁钟判断。上层照 `D2` 处理"记录消失"。
+
+3. **不做权威**：墓碑必须保留（fencing 版本严格递增，`lockRollback`/`unlockReleaseByTombstone`
+   写 `LockCount=0` 记录）、等待队列元素与计数器/限流把状态编码在 `LockCount`/`Extra`
+   （`queue_record.go:44-47`），这些记录**必须活过租约点**——若让 TTL 直接过期删掉它们，
+   `D4`、队列与计数器的语义全部崩掉。所以默认只给 `LockCount>0` 的记录挂租约。
+
+4. **能力自述**：`storage.LeaseBinder`（`go-storage/lease_binder.go`）是可选接口，
+   只有声明 `BindRecordLease()==true` 的介质才算具备；未实现的介质可被
+   `storage.CheckLeaseBinding` 判为 `ErrLeaseBindingUnsupported`，调用方据此决定是否还要
+   自己设时钟护栏。
 
 ### 非原子删除的后果（40 个后端）
 

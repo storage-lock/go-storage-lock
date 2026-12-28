@@ -1,6 +1,6 @@
 # 分布式锁能力差距清单
 
-> **判定日期：2026-12-28（T2~T8 修复轮之后的复核；P0-1/P0-2/P0-3/P0-5、P1-2 的 `fair` 一半、P1-3/P1-4/P1-5 已修复，状态列同步更新于 §八）。**
+> **判定日期：2026-12-29（T2~T8 修复轮 + P0-4 记录级租约 + P1-2 协调端点的复核；P0-1/P0-2/P0-3/P0-4/P0-5、P1-2/P1-3/P1-4/P1-5 已修复，状态列同步更新于 §八）。**
 > 本文回答的是「**还差什么**」，
 > [`CURRENT_CAPABILITIES.md`](CURRENT_CAPABILITIES.md) 回答的是「**现在有什么**」。
 > 两份文件同口径：数字都来自源码与 `scripts/verify_capabilities.py`，
@@ -19,7 +19,7 @@
 本轮（T2~T8）修掉了四处 P0 缺陷与五处 P1 缺口，**剩余差距只剩三处：**
 
 1. **过期判定仍是客户端绝对时间戳** —— etcd 没用 `clientv3.Lease`、Redis 没用 TTL、ZK 没用临时节点，
-   `C2`（过期依赖壁钟）依旧成立。
+   `C2`（过期依赖壁钟）在 etcd/Redis 上已被记录级服务端租约覆盖，其余后端依旧成立。
 2. **服务层与协调层仍不对齐** —— HTTP/Cloud 只暴露互斥锁（本轮已加上 `fair`），信号量/队列/once/计数器/限流
    在 HTTP/Cloud 上仍然没有端点；协调原语目前只在 Go 库与 CLI 里有。
 3. **其余可观测/运维项**：`HealthCheckable` 无实现、`CapabilityAtomicDelete` 无消费方、HTTP 锁端点无鉴权、
@@ -94,7 +94,7 @@ gRPC 仓真实传输层；Java/Python 客户端的读锁与 `wait`/`fair`。
 | HTTP API 的租户鉴权范围 | **仅运维端点** | 锁读写接口本身**没有鉴权**，多租户只靠路径前缀拆分（`README` 的 nginx/前缀方案），安全边界落在反代上 |
 | Cloud API | 已实现 | `server.go:63-69`（`/api/v1/{tenant,endpoints,locks}`）；HMAC 租户、发现文档、多节点共用存储；TLS（`main.go:37`） |
 | gRPC API | 已实现 | `storage-lock-grpc-api`：`lock_service.proto` + `gen/locksvc` 入库、`NewGRPCServer`（`Acquire/Renew/Release/ListLocks/GetLock`）、`status.Error` 按 `grpcCodeFor` 映射、bufconn 端到端测试（commit 9ae672e，P1-4 已修） |
-| 服务端暴露的协调能力 | 部分 | HTTP `AcquireRequest` 已加 `fair`（`admin/service.go`，commit 3019009）；信号量、队列、once、计数器、限流在 HTTP/Cloud 上仍然没有端点（P1-2 只完成 `fair` 一半） |
+| 服务端暴露的协调能力 | 已实现 | `fair`（commit 3019009）+ 2026-12-29 的协调端点：HTTP `/coordination/{semaphore,queue,once,counter,ratelimit}/{name}/{action}`（`storage-lock-http-api/admin/coordination.go`）、Cloud `/api/v1/{同名单数}/...`（`storage-lock-cloud-api/coordination.go`），两套共用同一错误映射；14 条 HTTP 端到端测试 |
 | CLI | 已实现 | 16 个 `skills` 子命令（`go run . skills` 实测列出）；`--fair`（`skill_lock.go:21`）；11 个后端（`--storage ""` 实测报出 cloud/firebase/mariadb/memory/mongodb/mysql/postgresql/redis/sql-server/sqlite3/tidb） |
 | Agent skills 仓 | 已实现 | `go-storage-lock-skills`：5 个 `SKILL.md` + `smoke-test.sh` |
 | Cloud 默认监听 | **P2** | `main.go:33` `--addr` 默认 `:8080`（所有网卡）；文档要求放反代后面，但默认值本身值得收紧 |
@@ -134,7 +134,7 @@ gRPC 仓真实传输层；Java/Python 客户端的读锁与 `wait`/`fair`。
 | P0-1 | `LeaderElection.IsLeader()` 失主后不回退 | 双 leader 同时干活 | **已修（T8 / f1a10a5）** | T8 ✓ |
 | P0-2 | `Queue` 非 FIFO、用本机时钟判可见性、payload 快照竞态 | 任务乱序、多机时钟偏移误判、重投递丢 payload | **已修（T2 / 585006c）** | T2 ✓ |
 | P0-3 | `AtomicBatch` 只有 memory | `MultiLock` 在生产介质不可用 | **已修（T4 / etcd 6c58365、redis 6b08e8e）** | T4 ✓ |
-| P0-4 | 过期判定仍是客户端绝对时间戳（etcd 无 Lease、Redis 无 TTL、ZK 无临时节点） | 时钟跳变/长暂停下租约边界不可靠；`C2` 仍「部分具备」 | 至少给 etcd/Redis 补服务端租约（Lease/TTL 随记录刷新），或在文档里把这条锁死为已知限制 | 待排期 |
+| P0-4 | 过期判定仍是客户端绝对时间戳（etcd 无 Lease、Redis 无 TTL、ZK 无临时节点） | 时钟跳变/长暂停下租约边界不可靠；`C2` 仍「部分具备」 | **etcd/Redis 已实现（T1，2026-12-29）**：记录级 `clientv3.Lease` / Redis key TTL，TTL 由记录 `LeaseExpireTime` 派生、只缩短不延长、默认只挂 `LockCount>0` 的记录（墓碑必须活过租约点以保 `D4`）；ZK 临时节点与其余 47 个后端仍是客户端时间戳，见 `CURRENT_CAPABILITIES.md`「服务端租约」 | T1 ✓（残余：其余介质） |
 | P0-5 | `ListHeldLocks`/`CountLocks` 用 `time.Now()` | 多机时钟偏移把有效锁报成已过期 | **已修（T3 / 7d1547e）** | T3 ✓ |
 
 ### P1 —— 一致性与覆盖面
@@ -142,7 +142,7 @@ gRPC 仓真实传输层；Java/Python 客户端的读锁与 `wait`/`fair`。
 | # | 缺口 | 影响 | 建议动作 | 任务 |
 |---|------|------|----------|------|
 | P1-1 | `CapabilityAtomicDelete` 无消费方，注释与实现不符 | 清单失真、调用方误以为释放会删记录 | 改注释、或真的在支持时走 `DeleteWithVersion`（会牺牲 fencing 单调性，需权衡） | 文档修正（本轮已在 `CURRENT_CAPABILITIES.md` 标明） |
-| P1-2 | 服务端不暴露协调原语与 `fair` | CLI 能做、HTTP/Cloud 客户端做不了，能力割裂 | `fair` **已修（T7 / 3019009）**；`/semaphore`、`/queue` 等协调端点仍缺，待排期 | 部分 |
+| P1-2 | 服务端不暴露协调原语与 `fair` | CLI 能做、HTTP/Cloud 客户端做不了，能力割裂 | **已修**：`fair`（T7 / 3019009）+ 2026-12-29 协调端点（HTTP `admin/coordination.go`、Cloud `coordination.go`，`AdoptPermit`/`AdoptRun` 支撑无状态凭证） | ✓ |
 | P1-3 | coordination 原语无跨后端语义测试；脚手架 `List` 空切片 | List 驱动的缺陷测不出来 | **已修（T5 / c203f48）**：七原语 × memory/leveldb/redis | T5 ✓ |
 | P1-4 | gRPC 仓无传输层却像 gRPC 服务 | 用户按 README 生成代码后没有 server 可跑 | **已修（T6 / 9ae672e）**：proto 入库 + `NewGRPCServer` + bufconn 端到端测试 | T6 ✓ |
 | P1-5 | Java/Python 只有写锁；Java 无构建入口 | 多语言绑定只能用一半能力，无法在 CI 验证 | **已修（T7 / e1e6037、99f007b）**：`mode/wait/fair` + `pom.xml` + `mvn test` 3 条用例 | T7 ✓ |
@@ -177,11 +177,16 @@ gRPC 仓真实传输层；Java/Python 客户端的读锁与 `wait`/`fair`。
 | D9 多资源原子锁 | 具备（理论） | **具备** | etcd（单 `Txn`）、redis（单 Lua）也实现了 `AtomicBatch`，`MultiLock` 在生产介质可用（T4） |
 | D10 订阅唤醒 + 可观察 | 部分 | **具备** | `lock_wait_notify.go` 等待路径已接 `LockWatchable` |
 | C1 RedLock | 明确拒绝 | 明确拒绝 | 模型选择 |
-| C2 过期不用客户端壁钟 | 部分 | **部分** | 锁算法不读 `time.Now`，但租约是客户端写的绝对时间戳；etcd/Redis/ZK 的服务端租约能力未接 |
+| C2 过期不用客户端壁钟 | 部分 | **etcd/Redis 具备，其余部分** | 锁算法不读 `time.Now`；etcd 记录级 `Lease`、Redis `PEXPIRE` 让介质自己在到期点后清理记录（TTL 由 `LeaseExpireTime` 派生、宁晚勿早）。残余：其余 47 个后端的租约仍是客户端写的绝对时间戳，ZK 未用临时节点；etcd 无服务端时间 API，`GetTime` 仍是本机时钟 + 误差≈1s 的 TTL 反推不采用 |
 
 结论：定义性 10 条全部「具备」且 D9 已脱离纸面（memory/etcd/redis 三种介质可原子批次），
-**C2 仍是部分具备**。按「只要有一条部分具备就不算到上限」的规则，**整体仍未到业界上限**，
-剩余硬差距集中在 P0-4（服务端租约）与 P1-2 未完成的一半（HTTP/Cloud 协调端点）。
+**C2 在 etcd/Redis 上已具备**（记录级服务端租约，2026-12-29 T1），其余后端仍为部分。
+按「只要有一条部分具备就不算到上限」的规则，**整体仍未到业界上限**：剩余硬差距是
+其余 47 个后端的记录级租约（对象存储/SQL 没有原生租约，只能靠部署层时钟纪律）、
+ZK 临时节点（P1-2 的 HTTP/Cloud 协调端点已补齐）。
+P0-4 的「记录随 TTL 到期由服务端失效」**不能做成权威语义**：墓碑要保留以保 fencing
+版本严格递增，等待队列/计数器/限流把状态编码在 `LockCount`/`Extra`，必须活过租约点，
+所以 TTL 只能是兜底（`CURRENT_CAPABILITIES.md`「服务端租约」一节写明了这条边界）。
 
 ---
 
