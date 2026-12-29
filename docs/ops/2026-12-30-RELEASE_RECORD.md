@@ -22,6 +22,10 @@
 无新提交未动的 7 仓：`go-events@v0.1.0`、`go-ntp-time-provider@v0.1.0`、`go-storage-events@v0.1.0`、`go-storage-lock-auditlog@v0.1.0`、`go-zap-logger-event-listener@v0.1.0`、`go-storage-lock-coordination@v0.3.0`、`go-mongodb-storage@v0.1.2`。
 
 > `go-storage-lock-coordination@v0.3.0` 是本轮最先单独发布的硬阻塞解除（在此之前 http-api / cloud-api 在 `GOWORK=off` 下 `sem.AdoptPermit undefined`）。
+>
+> 收尾补充：本文件入库后，`go-storage-lock` 在 v0.3.3 之外又发了 **v0.3.4**（仅文档：本发布记录 + 索引），
+> 使该仓 tag 覆盖到 `main` 最新提交，`release-check` 的 changelog 前置检查继续保持 FAIL=0。
+> go-storage-lock 因此本轮共两个 tag：`v0.3.3`（代码修复）、`v0.3.4`（文档）。
 
 ---
 
