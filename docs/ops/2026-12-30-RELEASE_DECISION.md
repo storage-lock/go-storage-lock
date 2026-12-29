@@ -1,9 +1,9 @@
 # 发布决策：storage-lock 分布式锁生态对外发版判定
 
 - 日期：2026-12-30
-- 状态：**判定为「可以对外发布，但有 1 个必须先由所有者授权的前置动作」**
+- 状态：**已发布（2026-12-30 所有者授权后执行完成）；本文保留判定时的原始证据，执行结果见 [发布记录](2026-12-30-RELEASE_RECORD.md)**
 - 配套文档：[发布计划（分层/tag 顺序/回滚）](2026-12-30-RELEASE_PLAN.md)、[发布自检脚本](../../scripts/release-check.sh)、[能力边界（为什么不做什么）](../../DISTRIBUTED_LOCK_GAP_ANALYSIS.md)
-- 一句话结论：代码与依赖图已就绪、全介质语义验证与跨语言冒烟已实跑通过；**唯一硬阻塞是 `go-storage-lock-coordination` 的新接口 `AdoptPermit/AdoptRun` 还没打 tag**，导致 `storage-lock-http-api` 与 `storage-lock-cloud-api` 在 `GOWORK=off`（即外部用户视角）下编译失败。打 tag 属对外发布，需所有者授权，本会话不代为执行。
+- 一句话结论：代码与依赖图已就绪、全介质语义验证与跨语言冒烟已实跑通过。判定当时唯一硬阻塞是 `go-storage-lock-coordination` 的新接口 `AdoptPermit/AdoptRun` 还没打 tag（导致 `storage-lock-http-api`/`storage-lock-cloud-api` 在 `GOWORK=off` 下编译失败）；**该阻塞已于 2026-12-30 所有者授权后解除并完成全生态发布**，实测 `--build-only` 连续 3 轮 PASS=408 FAIL=0，见[发布记录](2026-12-30-RELEASE_RECORD.md)。
 
 ---
 
@@ -100,10 +100,12 @@ EXTERNAL-MINIMAL-OK
 | 外部用户可 `go get` | **GO** | §2.3 |
 | HTTP/Cloud 服务可跑 | **GO** | §2.2 |
 | 依赖图无伪版本 / 无 replace | **GO** | `release-check.sh --checks-only`：PASS=306 FAIL=0 |
-| 全仓 `GOWORK=off` 构建 | **NO-GO（2 仓）** | `FAIL|storage-lock-cloud-api|sem.AdoptPermit undefined`、`FAIL|storage-lock-http-api|…AdoptPermit undefined`，根因 B1（§4） |
+| 全仓 `GOWORK=off` 构建 | ~~**NO-GO（2 仓）**~~ → **GO（B1 解除后实测 PASS=408 FAIL=0，连续 3 轮）** | `FAIL|storage-lock-cloud-api|sem.AdoptPermit undefined`、`FAIL|storage-lock-http-api|…AdoptPermit undefined`，根因 B1（§4） |
 | 跨语言仓有 CI | 部分 | java/python/skills 本轮已补 CI 且本地 3/5/5 全 PASS |
 
 **总判定：除 B1 外全部 GO。** B1 解决后（coordination 打 tag + 两服务 go.mod 指过去），全表转 GO，A 级即可对外发版。
+
+> 7·执行结果：B1 已于 2026-12-30 解除，全表转 GO 并已完成对外发布，详见 [发布记录](2026-12-30-RELEASE_RECORD.md)。
 
 ---
 
@@ -120,6 +122,11 @@ storage-lock-cloud-api/coordination.go:463:22:      sem.AdoptPermit undefined
 ```
 
 - 为什么这里停下：打 tag 与推 release 是**对外发布**动作，按约定需用户明确授权，不在本轮自行执行。
+
+**B1 已解除（2026-12-30，所有者授权后）**：`go-storage-lock-coordination` 已发 `v0.3.0`，
+`storage-lock-http-api`（→ v0.4.0）与 `storage-lock-cloud-api`（→ v0.3.0）的 go.mod 已指向它；
+全量 `--build-only` 连跑 3 轮均 PASS=408 FAIL=0。实际发布的 95 仓 tag 清单与分层顺序见
+[2026-12-30-RELEASE_RECORD.md](2026-12-30-RELEASE_RECORD.md)。
 
 ### 4.2 发布步骤（与 `scripts/release-check.sh` 逐个对应）
 
