@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+暂无。
+
+## v0.3.3
+_发布日期：2026-12-30_
+
 ### 修复
 
 - `LeaderElection` 在确认失主后 `IsLeader()` 仍为 `true`：`Campaign` 之前从未把
@@ -32,6 +37,7 @@
   `NewLockMetricsWithBuckets` 可自定义桶边界；`NewLockMetrics` 行为不变。
 - `LockMetricsSnapshot` 现在可以直接映射成 Prometheus histogram：
   `Bounds`/`Counts`/`Sum`/`Count` 与 client_golang 的桶语义一致。
+
 
 ## v0.3.0
 
