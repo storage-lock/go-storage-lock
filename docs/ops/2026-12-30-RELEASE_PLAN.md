@@ -315,12 +315,16 @@
 | # | 阻塞 | 证据（release-check 实跑） | 处置 |
 |---|---|---|---|
 | B1 | `go-storage-lock-coordination` 的 `AdoptPermit/AdoptRun` 未发版，`storage-lock-http-api` 与 `storage-lock-cloud-api` 在 `GOWORK=off` 下编译失败 | `--build-only` 的 FAIL 行：`admin/coordination.go:353:22: sem.AdoptPermit undefined`、`coordination.go:463:22: sem.AdoptPermit undefined` | 先发 coordination（L5）→ 回改两仓 go.mod 的 require 指向新 tag → 再发 L6/L8。**发布前必须重跑 release-check 确认两条 FAIL 消失** |
-| B2 | `go-memory-locks`、`go-event-listener-stdout` require 伪版本 `factory v0.0.2-0.20230830164658-ef9d99aed23d` | `--checks-only` FAIL：deps 未发布 | 改为 `factory v0.1.0`（已存在 tag），`GOWORK=off go mod tidy` 后提交 |
-| B3 | `go-storage-lock-example` require 伪版本 `mysql-storage v0.0.3-0.20230912011331-93f8153bb8b7` | 同上 | 改为 `mysql-storage v0.1.1`（已存在 tag） |
-| B4 | `go-memory-storage`、`go-storage-lock-factory` 的 CHANGELOG `## Unreleased` 为空但 tag 之后有提交（3 / 1 个） | `--checks-only` FAIL：changelog | 按 git log 补 Unreleased 条目，提交 |
+| B2 | ~~伪版本 `factory v0.0.2-0.20230830164658-…`（go-memory-locks、go-event-listener-stdout）~~ | **已修（2026-12-30）**：改为 `factory v0.1.0` + `GOWORK=off go mod tidy`，两仓 `go test` 通过，已推送 | — |
+| B3 | ~~伪版本 `mysql-storage v0.0.3-0.20230912011331-…`（go-storage-lock-example）~~ | **已修（2026-12-30）**：改为 `mysql-storage v0.1.1`、`factory v0.1.0`、`sql-based-storage v0.1.1`；`GOWORK=off go build/vet/test` 通过 | — |
+| B4 | ~~`go-memory-storage`、`go-storage-lock-factory` CHANGELOG 的 Unreleased 为空~~ | **已修（2026-12-30）**：按 git log 补条目，已推送 | — |
 | B5 | 55 仓 tag 之后有新提交（见 §3） | `git rev-list tag..HEAD` | 按 §3 顺序重打 tag（**需用户授权**） |
 
-> 结论：B2/B3/B4 现在就能修（属于本轮 T4 范围）；B1 的前半（发 coordination tag）是**对外发布**，需用户一句「可以发」；B1 的后半与 B5 只有发完 tag 才能闭环。
+> 当前实跑状态（2026-12-30 修复后）：
+> - `--checks-only`：**PASS=306 FAIL=0**（干净 + CHANGELOG + 依赖已发布 三项全绿，5 秒）
+> - `--build-only`：**PASS=406 FAIL=2**，仅剩 B1 的两条 `sem.AdoptPermit undefined`（约 8 分钟）
+>
+> 结论：B1 的前半（发 coordination 新 tag）是**对外发布**，需用户一句「可以发」；B5 全部 tag 同样需用户授权。除此之外没有任何代码/依赖层面的阻塞。
 
 ### 4.2 发布前自检（每次重跑，直到全绿）
 
@@ -373,7 +377,30 @@ bash scripts/release-check.sh --test-only
 
 ---
 
-## 6. 已知限制与不做的事
+## 6. 实测记录（release-check 真实输出，2026-12-30）
+
+```
+$ bash scripts/release-check.sh --checks-only
+release-check：模式=checks  Go=/home/cc11001100/.local/bin/go  仓数=102
+汇总：PASS=306 FAIL=0 SKIP=0          # 耗时约 5s
+
+$ bash scripts/release-check.sh --build-only
+release-check：模式=build  Go=/home/cc11001100/.local/bin/go  仓数=102
+汇总：PASS=406 FAIL=2 SKIP=0          # 耗时约 8 分钟
+FAIL|storage-lock-cloud-api|build|coordination.go:463:22: sem.AdoptPermit undefined
+FAIL|storage-lock-http-api|build|admin/coordination.go:353:22: sem.AdoptPermit undefined
+```
+
+三项前置检查的有效性由修复前的 FAIL 明细证明（同一脚本、同一天）：
+
+| 检查 | 修复前抓到的例子 |
+|---|---|
+| clean | `FAIL|go-storage-lock|clean|?? docs/README.md ?? docs/ops/ …`（未提交文档） |
+| changelog | `FAIL|go-memory-storage|changelog|v0.1.0 之后有 3 个提交但 Unreleased 为空`；factory 同 |
+| deps | `FAIL|go-memory-locks|deps|factory@v0.0.2-0.20230830164658-…（实际 tag: v0.1.0）`；event-listener-stdout、example 同 |
+| build | `FAIL|storage-lock-http-api|build|…AdoptPermit undefined`（即 B1，截至本日仍未解） |
+
+## 7. 已知限制与不做的事
 
 - **release-check 不做任何写操作**：不 tidy、不 tag、不 push。
 - `--test-only` 需要真实介质（etcd/redis/mongo/mysql…）；缺服务时对应仓会 FAIL，属预期。发布判定用 `--build-only` 严格全绿 + 有服务时的 `--repos` 分批 `--test-only` 抽测。
