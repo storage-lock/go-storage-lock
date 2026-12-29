@@ -6,4 +6,5 @@
 |---|---|---|
 | [2026-12-30-RELEASE_DECISION.md](ops/2026-12-30-RELEASE_DECISION.md) | ops | **发布决策**：A/B/C 分级与证据链、go/no-go 清单、发布步骤（与 release-check 逐条对应）、唯一硬阻塞 B1（coordination 未发 tag）、已知限制、**明确拒绝的能力及理由** |
 | [2026-12-30-RELEASE_PLAN.md](ops/2026-12-30-RELEASE_PLAN.md) | ops | 全生态发布计划：102 Go 仓分层与 tag 顺序、当前→目标版本、发布前自检、回滚预案 |
+| [2026-12-30-RELEASE_RECORD.md](ops/2026-12-30-RELEASE_RECORD.md) | ops | **发布记录**：本轮实际发布的 95 仓新旧版本对照、L0→L8 分层执行结果、goproxy 可拉验证、全量检查与构建结论、回滚预案 |
 | [2026-05-27-fix-three-critical-bugs.md](superpowers/plans/2026-05-27-fix-three-critical-bugs.md) | plans | 历史计划：三个高危缺陷修复（归档参考） |
