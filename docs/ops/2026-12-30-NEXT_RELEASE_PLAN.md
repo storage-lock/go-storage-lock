@@ -266,7 +266,7 @@ S3 族 16 个仓（`go-storage-lock-test/docker/fake-s3/README.md` 明确说明�
 | P2-2 | `java-storage-lock` 只有 `LockClient`(215 行)/`AdminClient`(38 行)，**无 coordination（semaphore/queue/once/counter）、无 cloud-api 客户端** | Java 用户无法使用新原语，生态不对称 | Java 客户端补齐 coordination 四原语 + cloud 租户鉴权，且与 Go 侧协议对齐测试 | `java-storage-lock` |
 | P2-3 | `storage-lock-http-api` 的 `/locks*` 与 `/coordination/*` **零鉴权**（`adminAuth` 唯一调用点 `serverside.go:240` 只管 `/admin/*`；`wrap` 在 131 行只包限流+metrics） | 暴露到内网/公网时任何人可读写任意锁 | 锁接口支持可选 Bearer/API-Key，未配置时保持向后兼容并在 README 显著警告 | `storage-lock-http-api` |
 | P2-4 | `go-kodo-storage`/`go-ks3-storage` 的 `// Capabilities 声明存储支持的能力` 注释后无实现（继承 `s3_storage.S3Storage`）；`go-sqldb-storage` 是工厂不是 Storage | 注释漂移误导读者 | 注释与实现一致：继承仓显式说明继承来源，或直接删注释 | `go-kodo-storage`、`go-ks3-storage`、`go-sqldb-storage` |
-| P2-5 | `go-storage-lock-test/registry.go:71-78` 只跑 6 个套件，**漏掉 `TestStorageLock_AtomicBatchSemantics`**（而 `local_suite_test.go` 里 7 个都跑） | 注册后端缺原子批语义验证 | 7 个套件全部挂入 registry，注册后端也跑 AtomicBatch | `go-storage-lock-test` |
+| P2-5 ✅ | `go-storage-lock-test/registry.go:71-78` 只跑 6 个套件，**漏掉 `TestStorageLock_AtomicBatchSemantics`**（而 `local_suite_test.go` 里 7 个都跑） | 注册后端缺原子批语义验证 | 7 个套件全部挂入 registry，注册后端也跑 AtomicBatch | `go-storage-lock-test`（registry.go:78 已挂入，v0.1.3 发布） |
 | P2-6 | 各仓测试里硬编码默认口令 `rootpass`/`pgpass`/`minioadmin`/`s3cr3t`（本地 docker 默认值，仓均已 public，非生产密钥） | 泄露风险低但不规范 | 统一走环境变量 + 有默认值回退 | `go-mysql-locks`、`go-postgresql-locks`、`go-minio-storage`、`go-juicefs-storage`、`go-qingcloud-object-storage`、`go-tidb-storage`、`go-tidb-locks`、`storage-lock-cli`、`go-storage-events` |
 
 ---
