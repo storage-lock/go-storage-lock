@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- docs: `docs/ops/2026-12-30-NEXT_RELEASE_PLAN.md` 中 P1-3 标记完成并补落地记录（92 仓依赖升级、94 仓分层重打 tag、`release-check --checks-only` PASS=306 FAIL=0）。
+
 ## v0.3.9
 _发布日期：2026-12-30_
 
