@@ -213,7 +213,7 @@ S3 族 16 个仓（`go-storage-lock-test/docker/fake-s3/README.md` 明确说明�
 
 ---
 
-### P1-3：57+ 个仓仍未吃到 v0.3.3~v0.3.7 的修复
+### P1-3 ✅：57+ 个仓仍未吃到 v0.3.3~v0.3.7 的修复
 
 **问题描述**
 
@@ -233,6 +233,14 @@ S3 族 16 个仓（`go-storage-lock-test/docker/fake-s3/README.md` 明确说明�
 **预计改动仓**
 
 - 全部 102 个 Go 仓（分层批量升级）
+
+**落地记录（2026-12-30，已完成）**
+
+- 用 `scripts/p13-upgrade.sh` 对 92 仓执行 `GOWORK=off go mod edit -require` →`go mod tidy` → `go build ./...` → `go vet ./...` → `go test`，全部 OK（1 仓 `go-memory-storage` 已达标 SKIP）；`--list` 现输出为空。
+- 94 个仓（含 `go-storage-lock` 自身升到 v0.3.9）按 L1→L8 分层提交 go.mod/go.sum/CHANGELOG、推送并按 patch 号重打 tag，94 个新 tag 远端均可查（`missing=0`），抽样 10 个模块 `go mod download` 经 goproxy 成功。
+- 全量 `GOWORK=off go test -count=1 ./...` 逐仓 sweep：94/94 TESTOK。
+- 验收：`release-check.sh --checks-only` →`汇总：PASS=306 FAIL=0 SKIP=0`。
+
 
 ---
 
