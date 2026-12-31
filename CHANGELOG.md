@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- docs: `docs/ops/2026-12-30-NEXT_RELEASE_PLAN.md` 中 P1-2 标记完成并补落地记录（73 仓 go-version-file、6 核心仓 schedule、新增 `scripts/ci-coverage.sh` 统计 102/102 Go 仓有 CI）。
 - docs: `docs/ops/2026-12-30-NEXT_RELEASE_PLAN.md` 中 P1-3 标记完成并补落地记录（92 仓依赖升级、94 仓分层重打 tag、`release-check --checks-only` PASS=306 FAIL=0）。
 - ci: workflow 改用 `go-version-file` 读取 go.mod 的 Go 版本，不再写死 1.23/1.25
 - ci: workflow 增加每周 `schedule` 触发（周一 03:00 UTC），上游依赖发新版后可自动发现下游退化

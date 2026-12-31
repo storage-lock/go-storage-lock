@@ -188,7 +188,7 @@ S3 族 16 个仓（`go-storage-lock-test/docker/fake-s3/README.md` 明确说明�
 
 ---
 
-### P1-2：CI 覆盖与版本漂移（0 个 schedule、69 仓写死 go 版本 1.23）
+### P1-2 ✅：CI 覆盖与版本漂移（0 个 schedule、69 仓写死 go 版本 1.23）
 
 **问题描述**
 
@@ -210,6 +210,26 @@ S3 族 16 个仓（`go-storage-lock-test/docker/fake-s3/README.md` 明确说明�
 **预计改动仓**
 
 - 69 个 Go 仓 `.github/workflows/*.yml`、9 个无 CI 仓
+
+**落地记录（2027-01-01，已完成）**
+
+- **写死版本清零**：73 个仓的 workflow（69 个 `'1.23'`、2 个 `'1.25'`、1 个 `"1.23"`、1 个 `['1.23.x','1.25.x']` 小矩阵）改为
+  `go-version-file: go.mod`；多 checkout 场景（`go-storage-lock-auditlog` / `go-storage-lock-otel`）用 `<子目录>/go.mod`。
+  复查：`grep -rlE "go-version: *['\"]?1\.(23|25)" */.github/workflows/*.y*ml | wc -l` → **0**，`go-version-file` 命中 **103/107**。
+  剩余 4 个 workflow 无 `go-version-file` 且均非 Go 项目（`go-storage-lock-skills`、`java-storage-lock` 用 Maven、
+  `python-storage-lock`、`storage-lock.github.io` 用 Jekyll），属预期。收益直接可见：`go-berkeleydb-storage`、
+  `go-hbase-storage`、`go-kodo-storage`、`go-ks3-storage`、`go-remote-storage`、`go-storage-lock-test` 六仓 go.mod 已写
+  `go 1.26.0`，此前 CI 写 `'1.25'` 本就编不过。
+- **schedule 触发落地**：6 个核心仓（`go-storage`、`go-storage-lock`、`go-storage-lock-coordination`、`go-storage-lock-test`、
+  `storage-lock-http-api`、`storage-lock-cloud-api`）的 `on:` 统一为 `push` / `pull_request` /
+  `schedule: cron '0 3 * * 1'`（每周一 03:00 UTC），远端 `gh api .../contents/.github/workflows/golang.yaml` 逐个复核
+  `schedule:` 命中 1。
+- **CI 覆盖率可复核**：新增 `scripts/ci-coverage.sh`（`bash scripts/ci-coverage.sh [--quiet]`，退出码可用于门禁），
+  当前输出 `GO_TOTAL=102 GO_WITH_CI=102 GO_WITHOUT_CI=0 NONGO_TOTAL=5 NO_GIT_DIRS=3` —— 原计划说的「9 个无 CI 仓」
+  实际已收敛为 **0 个无 CI 的 Go 模块仓**；5 个非 Go 仓中仅 `storage-lock-ui`（单文件静态页面）无 workflow，
+  已在 `storage-lock-ui/README.md` 补「无 CI 说明」段（HTML 语法自检 + `127.0.0.1` 本地预览两步），并附 CHANGELOG 条目。
+- **回归证据**：`scripts/release-check.sh --checks-only` → `汇总：PASS=306 FAIL=0 SKIP=0`（与改造前基线一致，无新增 FAIL）；
+  107 个 workflow 经 pyyaml 解析 `PARSED_OK=107 BAD=0`；73 仓 CI 提交全部 `git push origin main` 成功（PUSHOK=73/PUSHFAIL=0）。
 
 ---
 
