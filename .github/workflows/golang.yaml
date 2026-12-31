@@ -1,8 +1,11 @@
 name: Go package
 
 on:
-  pull_request:
   push:
+  pull_request:
+  schedule:
+    # 每周一 03:00 UTC：上游依赖发新版后自动发现下游退化
+    - cron: '0 3 * * 1'
 
 jobs:
   build:
