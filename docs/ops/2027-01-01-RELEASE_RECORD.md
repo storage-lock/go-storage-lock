@@ -1,7 +1,7 @@
 # 发布记录：2027-01-01 第二轮迭代发布（86 仓）
 
 - 日期：2027-01-01
-- 状态：**已发布**（86 仓新 tag 已推送远端；goproxy.cn 可拉验证见 §4）
+- 状态：**已发布**（86 仓新 tag 已推送远端，goproxy.cn 86/86 可拉，见 §6.1）
 - 上一轮记录：[2026-12-30-RELEASE_RECORD.md](2026-12-30-RELEASE_RECORD.md)
 - 本轮计划来源：[2026-12-30-NEXT_RELEASE_PLAN.md](2026-12-30-NEXT_RELEASE_PLAN.md)（P1-4 / P2-3 本轮的「待办」）
 - 授权：用户 2026-12-31 指令「接下来你来发布新的版本吧，发布完自己审核一下规划下个版本迭代的内容并且进行开发测试和迭代」
@@ -231,7 +231,7 @@ go-mariadb-storage v0.2.0、go-tidb-storage v0.2.0。其余为修订号 +1。
    → `汇总：PASS=510 FAIL=0 SKIP=0`。
 2. 用 `scripts/release-layers.py --json` 得层级，逐层跑发布脚本（CHANGELOG 提升 → 定向 `git add CHANGELOG.md`
    → commit → `git tag -a` → `git push origin main` → `git push origin <tag>`）。
-3. 每层跑完后逐个 `GOWORK=off ... go list -m -json <module>@<tag>` 确认 goproxy.cn 可拉（§6）。
+3. 全部推完后逐个查 `https://goproxy.cn/<module>/@v/<tag>.info`（带重试）确认可拉（§6.1）。
 4. 收尾：`--checks-only` 与 `--build-only` 各跑一遍，再全量核对 `ahead=0 dirty=0`。
 
 ---
@@ -245,11 +245,19 @@ go-mariadb-storage v0.2.0、go-tidb-storage v0.2.0。其余为修订号 +1。
 | 发布后外部视角构建 | `bash scripts/release-check.sh --build-only` → `汇总：PASS=408 FAIL=0 SKIP=0` |
 | 102 仓 tag 覆盖 HEAD 且工作区干净 | 逐仓 `git describe --tags --abbrev=0` + `rev-list --count tag..HEAD` + `status --porcelain` → 无 `ahead≠0`/`dirty≠0` 输出 |
 | 本轮新 tag 清单（86 仓） | 逐仓 `git for-each-ref --sort=-creatordate refs/tags` 最新一条 creatordate = 2027-01-01 |
-| goproxy.cn 可拉 | `GOWORK=off GOPROXY=https://goproxy.cn,direct go list -m -json <module>@<tag>`（见 §6.1） |
+| goproxy.cn 可拉 | 86 个 `<module>/@v/<tag>.info` 逐个 HTTP 探测 → `SUMMARY proxy_ok=86 proxy_fail=0`（见 §6.1） |
 
 ### 6.1 可拉验证
 
-102 个 `module@tag` 逐个 `go list -m -json`，均返回 `"Version": "<tag>"`（`MISSING=0`）。
+86 个新 tag 逐个查 `https://goproxy.cn/<module>/@v/<tag>.info`（带 4 次重试，间隔 4s），
+**全部 200**：`SUMMARY proxy_ok=86 proxy_fail=0`。
+
+> 踩坑记录：首次不带重试的单轮查询得到 59 OK / 27 MISS（其中 7 个 `code=000` 是代理连接超时，
+> 其余 `code=404`）。逐个复查时同一个 URL 重试后立刻返回 200 —— 是 goproxy.cn 边缘节点
+> **冷缓存**在 tag 刚推送后尚未回源，不是 tag 不存在（`gh api repos/.../git/refs/tags/<tag>` 与
+> `commits/<tag>` 均确认远端对象存在）。因此下游若在发布后立刻 `go get` 报 404，重试或换
+> `GOPROXY=direct` 即可，无需重发 tag。
+
 L0~L2 的 8 个关键仓实测输出：
 
 ```
