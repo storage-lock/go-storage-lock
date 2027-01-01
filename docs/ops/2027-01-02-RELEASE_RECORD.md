@@ -21,7 +21,7 @@
 | `go-storage-lock` | `v0.4.5` | 5 提交 → 0 | 三个高危缺陷修复（墓碑丢元数据 / Renew 无限重试 / Inspect 浅拷贝）+ 清理路径按能力分流 + 文档 |
 | `go-storage` | `v0.2.3` | 1 提交 → 0 | 仅 `capability.go` 注释：`SupportsAtomicDelete` 语义契约与真实消费方 |
 | `storage-lock-cloud-api` | `v0.3.3` | 1 提交 → 0 | 默认监听地址从通配改为 `127.0.0.1:8080` |
-| `storage-lock-cli` | `v0.3.2` | 1 提交 → 0 | 新增 `skills doctor` 只读锁体检命令 + skills 子模块 |
+| `storage-lock-cli` | `v0.3.2` | 1 提交 → 0 | 新增 `skills doctor` 只读锁体检命令 + skills 子模块（另有一个 `go.mod` 升级提交随下一次 CLI tag 发布） |
 
 ## 2. 三个真实缺陷（都是「默认用法就会中招」的那种）
 
@@ -91,4 +91,38 @@ TOCTOU 窗口。清理僵尸锁时若恰好有人在窗口里重新持有这把�
 
 ## 6. 代理可见性核验
 
-见 §6.1（抓取结果以本文件末尾的实测为准）。
+新 tag 推送后，在**空的模块缓存**（`GOPATH=/tmp/proxycheck2/gopath`）下从 `goproxy.cn`
+拉取，四个版本全部解析成功，没有沿用本地缓存：
+
+```
+$ GOPROXY=https://goproxy.cn,direct GOSUMDB=off GOWORK=off go list -m <module>@<version>
+github.com/storage-lock/go-storage-lock@v0.4.5        -> go-storage-lock v0.4.5
+github.com/storage-lock/go-storage@v0.2.3             -> go-storage v0.2.3
+github.com/storage-lock/storage-lock-cloud-api@v0.3.3 -> storage-lock-cloud-api v0.3.3
+github.com/storage-lock/storage-lock-cli@v0.3.2       -> storage-lock-cli v0.3.2
+```
+
+本轮没有出现上一轮记录的「补发 tag 在公共代理上 404」现象。
+
+## 7. 发版真正兑现了什么（端到端实证）
+
+发版前 CLI 在 `GOWORK=off` 下仍走 `go-storage-lock@v0.3.8`，`skills sweep --stale=1s`
+对一条 SQLite 僵尸记录直接物理删除（`observe` 随后为 0 条）。把 CLI 升到
+`go-storage-lock@v0.4.5` 后，同样的僵尸记录：
+
+```
+$ storage-lock-cli skills sweep --stale=1s --retention=0s
+{"status":"swept","message":"0 record(s) deleted; 1 zombie(s) matched","stale":1,"eligible":1,"ids":["s1"]}
+
+$ storage-lock-cli skills observe
+{"total":1,"locks":[{"lock_id":"s1","version":2,"lock_count":0,"status":"free",
+ "meta":["storage-lock-sweep-cleaned=2027-01-01T18:12:47Z"]}]}
+
+$ storage-lock-cli skills doctor
+{"status":"healthy","healthy":true,"findings":[{"code":"orphan_marker","severity":"info",
+ "lock_id":"s1","detail":"墓碑已在 2027-01-01T18:12:47Z 被标记清理，记录仍在：等待下一轮 sweep 或确认保留期"}]}
+```
+
+`version` 从 1 涨到 2（fencing token 单调）、`lock_count` 归零、`meta` 带上清理水位，
+`sweep` 不再误删活记录——这就是「不发版用户拿不到」的直接反证。
+
