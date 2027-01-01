@@ -1,5 +1,34 @@
 # Changelog
 
+## 未发布
+
+### 修复
+
+- **墓碑不再丢弃排队登记与 `Extra` 元数据**（`release_tombstone.go`）。`lockRollback` 与
+  `runlockRelease` 各自拼装墓碑，都漏了记录上不属于本次持有者的字段：前者丢掉
+  `Waiters`/`WriteIntentOwner`/`WriteIntentSince`/`Extra`，后者丢掉 `Extra`。看门狗启动
+  失败回滚或读锁释放之后，**别人的排队登记被静默抹掉**，队列元素随 `Extra` 一起消失。
+  现在统一走 `buildReleaseTombstone`，保留 `Waiters`、写意图与 `Extra`（深拷贝），只清空
+  `ReadOwners`。回归用例 `TestReleaseTombstoneKeepsWaitersAndExtra` 等在修复前失败。
+- **`Renew` 版本冲突不再无限重试**（`storage_lock.go`）。持续 `ErrVersionMiss` 时原先没有
+  上限，只能靠调用方 `ctx` 超时兜底；现在重试 30 次后返回带上下文的 `ErrVersionMiss`，
+  并在每轮检查 held-lost 信号，持有权已丢失时直接报 `ErrLockLost`，不再为一个不属于自己的
+  锁续租。
+- **`Inspect` 返回深拷贝快照**（`storage_lock.go`）。原先直接拷贝结构体，`ReadOwners`/`Extra`
+  与内部记录共享底层 map；CLI / HTTP API 改写快照会污染后续读取。改为 `cloneLockInformation`。
+- **清理路径按条件删除能力分流**（`sweep.go`）。`CapabilityAtomicDelete` 此前没有任何消费方，
+  而对象存储族的 `DeleteWithVersion` 是「读—比对—无条件删除」，读与删之间有人重新持有就会
+  把**新记录一起删掉**（TOCTOU 误删活锁）。现在声明了能力的后端物理删除，未声明的降级为
+  `UpdateWithVersion` 改写墓碑（`LockCount=0`、版本 +1、`Extra` 打
+  `storage-lock-sweep-cleaned` 水位标记），下一轮按标记跳过；`SweepResult` 新增
+  `MarkedForCleanup` 与 `Swept` 分开统计，运维能看出当前后端是哪种清理模式。
+  降级不改 fencing token 单调性——版本照常递增，记录留成墓碑而不是消失。
+
+### 文档
+
+- `HealthCheckable` 口径校正为实测 25 仓，能力矩阵同步。
+- `SupportsAtomicDelete` 补全语义契约与真实消费方，并说明它为何不在 `MustCapabilities` 里。
+
 ## v0.4.4
 _发布日期：2027-01-01_
 
