@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- docs: 发布记录口径改为 89 仓（新增 3 个纯文档补发 tag：go-storage v0.2.2 / go-storage-lock v0.4.1 /
+  storage-lock-http-api v0.4.3），使「所有改动仓 tag 覆盖 HEAD」在 `tag..HEAD` 层面成立（102/102 `ahead=0`）。
+
 ## v0.4.1
 _发布日期：2027-01-01_
 
