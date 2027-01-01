@@ -259,6 +259,13 @@ go-mariadb-storage v0.2.0、go-tidb-storage v0.2.0。其余为修订号 +1。
 发布后补发的文档 tag（`go-storage v0.2.2`、`storage-lock-http-api v0.4.3`、`go-storage-lock v0.4.1`）单独探测，
 首次一轮 `code=000`/`404`（同样是边缘节点冷缓存），重试后即 `200`。同批刚推送的 `go-storage-lock v0.4.2` 在写入本节时仍返回 `404`（推送后数分钟内），与 §6.1 踩坑记录一致，
 远端对象已由 `git ls-remote origin refs/tags/v0.4.2` 确认存在（sha `eb6458e`）。
+这两个 tag 在推送后十余分钟内对 `goproxy.cn` 与 `proxy.golang.org` **都仍是 404**（`@v/list` 也只到 v0.4.1），
+但 `GOPROXY=direct go list -m -json github.com/storage-lock/go-storage-lock@v0.4.2`（及 `@v0.4.3`）直接回
+`{"Version":"v0.4.2","Time":"2027-01-01T13:51:47Z"}` / `{"Version":"v0.4.3","Time":"2027-01-01T13:58:36Z"}`，
+`git ls-remote` 回 `refs/tags/v0.4.3^{}` = `2e06948`。即 **tag 本身有效、可被 Go 解析**，只是公共代理的
+抓取周期还没轮到 —— 下游若此刻 `go get` 报 unknown revision，用 `GOPROXY=direct` 或稍后重试即可，
+不要据此判断「发布失败」。
+
 
 > 踩坑记录：首次不带重试的单轮查询得到 59 OK / 27 MISS（其中 7 个 `code=000` 是代理连接超时，
 > 其余 `code=404`）。逐个复查时同一个 URL 重试后立刻返回 200 —— 是 goproxy.cn 边缘节点
