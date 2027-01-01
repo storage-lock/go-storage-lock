@@ -1,7 +1,7 @@
-# 发布记录：2027-01-01 第二轮迭代发布（89 仓）
+# 发布记录：2027-01-01 第二轮迭代发布（89 仓 + 1 个口径修正 tag）
 
 - 日期：2027-01-01
-- 状态：**已发布**（89 仓新 tag 已推送远端，goproxy.cn 86/86 + 文档补发 3 仓可拉，见 §6.1）
+- 状态：**已发布**（89 仓 90 个新 tag 已推送远端，goproxy.cn 86/86 + 文档补发 3 仓 4 个 tag 可拉，见 §6.1）
 - 上一轮记录：[2026-12-30-RELEASE_RECORD.md](2026-12-30-RELEASE_RECORD.md)
 - 本轮计划来源：[2026-12-30-NEXT_RELEASE_PLAN.md](2026-12-30-NEXT_RELEASE_PLAN.md)（P1-4 / P2-3 本轮的「待办」）
 - 授权：用户 2026-12-31 指令「接下来你来发布新的版本吧，发布完自己审核一下规划下个版本迭代的内容并且进行开发测试和迭代」
@@ -42,7 +42,7 @@ mysql、postgresql、mariadb、percona、oceanbase、tidb、cassandra、firebird
 | 指标 | 结果 |
 |---|---|
 | Go 模块仓总数 | 102 |
-| 本轮新打 tag 的仓 | **89**（79 个在本批次分层批次里，7 个在 T1~T4 各自收尾时已单独发，3 个为发布后文档收尾补发：go-storage v0.2.2 / go-storage-lock v0.4.1 / storage-lock-http-api v0.4.3） |
+| 本轮新打 tag 的仓 | **90**（79 个在本批次分层批次里，7 个在 T1~T4 各自收尾时已单独发，4 个为发布后文档收尾补发（3 仓 4 个 tag）：go-storage v0.2.2 / go-storage-lock v0.4.1→v0.4.2 / storage-lock-http-api v0.4.3） |
 | 本轮无新提交、未动 | 16 |
 | 其中 L0~L6 分层发布 | 79 仓，逐层推完再验证 |
 | 发布前 `release-check --test-only`（含构建+测试） | **PASS=510 FAIL=0 SKIP=0** |
@@ -111,7 +111,7 @@ mysql、postgresql、mariadb、percona、oceanbase、tidb、cassandra、firebird
 - go-xorm-locks `v0.1.4 → v0.1.5`、storage-lock-cloud-api `v0.3.1 → v0.3.2`
 - 未动：go-gorp-locks `v0.1.4`、go-mariadb-locks `v0.1.4`、storage-lock-cli `v0.3.1`
 
-### 3.1 逐仓新旧版本对照（本轮 89 仓）
+### 3.1 逐仓新旧版本对照（本轮 89 仓 + 1）
 
 | 仓 | 旧 tag | 新 tag | tag..HEAD 提交数 |
 |---|---|---|---|
@@ -182,7 +182,7 @@ mysql、postgresql、mariadb、percona、oceanbase、tidb、cassandra、firebird
 | go-sqlx-locks | v0.1.4 | v0.1.5 | 2 |
 | go-storage | v0.2.0 | v0.2.2 | 2 + 2 文档补发 |
 | go-storage-events | v0.1.1 | v0.2.0 | 2 |
-| go-storage-lock | v0.3.9 | v0.4.1 | 7 + 3 文档补发 |
+| go-storage-lock | v0.3.9 | v0.4.2 | 7 + 4 文档补发 |
 | go-storage-lock-auditlog | v0.1.1 | v0.1.2 | 1 |
 | go-storage-lock-coordination | v0.3.1 | v0.3.2 | 2 |
 | go-storage-lock-example | v0.2.2 | v0.2.3 | 1 |
@@ -203,8 +203,8 @@ mysql、postgresql、mariadb、percona、oceanbase、tidb、cassandra、firebird
 | storage-lock-http-api | v0.4.1 | v0.4.3 | —（T1/T3 收尾发 v0.4.2，发布后文档补发 v0.4.3） |
 
 发布后文档补发 3 仓（纯文档、无代码改动，仅为了让「所有改动仓 tag 覆盖 HEAD」成立）：
-go-storage v0.2.1→v0.2.2（HealthCheckable 过期结论纠正）、go-storage-lock v0.4.0→v0.4.1
-（发布记录 + NEXT_RELEASE_PLAN 标记）、storage-lock-http-api v0.4.2→v0.4.3（README /health 名单）。
+go-storage v0.2.1→v0.2.2（HealthCheckable 过期结论纠正）、go-storage-lock v0.4.0→v0.4.1→v0.4.2
+（发布记录 + NEXT_RELEASE_PLAN 标记 + 口径修正）、storage-lock-http-api v0.4.2→v0.4.3（README /health 名单）。
 
 未动的 16 仓（tag 无变化，工作区干净）：go-etcd-locks v0.1.4、go-gorp-locks v0.1.4、
 go-mariadb-locks v0.1.4、go-memcache-locks v0.1.4、go-memcache-storage v0.1.2、go-memory-locks v0.1.2、
@@ -248,15 +248,15 @@ go-mariadb-storage v0.2.0、go-tidb-storage v0.2.0。其余为修订号 +1。
 | 发布后前置检查 | `bash scripts/release-check.sh --checks-only` → `汇总：PASS=306 FAIL=0 SKIP=0` |
 | 发布后外部视角构建 | `bash scripts/release-check.sh --build-only` → `汇总：PASS=408 FAIL=0 SKIP=0` |
 | 102 仓 tag 覆盖 HEAD 且工作区干净 | 逐仓 `git describe --tags --abbrev=0` + `rev-list --count tag..HEAD` + `status --porcelain` → 无 `ahead≠0`/`dirty≠0` 输出 |
-| 本轮新 tag 清单（89 仓） | 逐仓 `git for-each-ref --sort=-creatordate refs/tags` 最新一条 creatordate = 2027-01-01 |
-| goproxy.cn 可拉 | 86 个 `<module>/@v/<tag>.info` 逐个 HTTP 探测 → `SUMMARY proxy_ok=86 proxy_fail=0`；补发 3 仓（go-storage v0.2.2 / go-storage-lock v0.4.1 / storage-lock-http-api v0.4.3）单独探测**均 200**（见 §6.1） |
+| 本轮新 tag 清单（89 仓 + 1 个口径修正 tag） | 逐仓 `git for-each-ref --sort=-creatordate refs/tags` 最新一条 creatordate = 2027-01-01 |
+| goproxy.cn 可拉 | 86 个 `<module>/@v/<tag>.info` 逐个 HTTP 探测 → `SUMMARY proxy_ok=86 proxy_fail=0`；补发 3 仓（go-storage v0.2.2 / go-storage-lock v0.4.1 与 v0.4.2 / storage-lock-http-api v0.4.3）单独探测**均 200**（见 §6.1） |
 
 ### 6.1 可拉验证
 
 86 个新 tag 逐个查 `https://goproxy.cn/<module>/@v/<tag>.info`（带 4 次重试，间隔 4s），
 **全部 200**：`SUMMARY proxy_ok=86 proxy_fail=0`。
 
-发布后补发的 3 个文档 tag（go-storage v0.2.2、go-storage-lock v0.4.1、storage-lock-http-api v0.4.3）
+发布后补发的文档 tag（go-storage v0.2.2、go-storage-lock v0.4.1 与 v0.4.2、storage-lock-http-api v0.4.3）
 单独探测，首次一轮 `code=000`（同样是边缘节点冷缓存），立即重试即 `200`（attempt 1）。
 
 > 踩坑记录：首次不带重试的单轮查询得到 59 OK / 27 MISS（其中 7 个 `code=000` 是代理连接超时，
