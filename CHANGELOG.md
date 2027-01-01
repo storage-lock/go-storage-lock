@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- docs: 发布记录改为不随补发 tag 漂移的表述（「最终 tag 以 `git describe --tags --abbrev=0` 为准」），
+  并如实记录补发 tag 的 goproxy 冷缓存探测结果（`v0.4.1` 重试后 200、`v0.4.2` 写入时仍 404 但
+  `git ls-remote` 确认远端 sha 存在），删掉对不存在的 `v0.4.3` 的提前引用。
+
 ## v0.4.2
 _发布日期：2027-01-01_
 
