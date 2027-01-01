@@ -21,7 +21,7 @@
 | `go-storage-lock` | `v0.4.5` | 5 提交 → 0 | 三个高危缺陷修复（墓碑丢元数据 / Renew 无限重试 / Inspect 浅拷贝）+ 清理路径按能力分流 + 文档 |
 | `go-storage` | `v0.2.3` | 1 提交 → 0 | 仅 `capability.go` 注释：`SupportsAtomicDelete` 语义契约与真实消费方 |
 | `storage-lock-cloud-api` | `v0.3.3` | 1 提交 → 0 | 默认监听地址从通配改为 `127.0.0.1:8080` |
-| `storage-lock-cli` | `v0.3.2` | 1 提交 → 0 | 新增 `skills doctor` 只读锁体检命令 + skills 子模块（另有一个 `go.mod` 升级提交随下一次 CLI tag 发布） |
+| `storage-lock-cli` | `v0.3.2` | 2 提交 → 0 | 新增 `skills doctor` 只读锁体检命令 + skills 子模块 + `go.mod` 升到 go-storage v0.2.3 / go-storage-lock v0.4.5 |
 
 ## 2. 三个真实缺陷（都是「默认用法就会中招」的那种）
 
