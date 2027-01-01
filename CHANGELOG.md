@@ -1,6 +1,7 @@
 # Changelog
 
-## Unreleased
+## v0.4.0
+_发布日期：2027-01-01_
 
 - test: 补齐 `TestFairStorageLock_FIFOOrder`（原先 `t.Skip`）：三个持有者按入队顺序严格交接，断言只依赖获取顺序记录而非 sleep 猜时序；`-count=5` 稳定通过。
 
