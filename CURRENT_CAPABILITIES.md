@@ -271,7 +271,7 @@ CLI 直接支持的后端（`--storage` 可选值，含 `-storage` 全名与简�
 | `go-sqldb-storage` 工厂分发 | 只识别 mysql/pq/mssql/sqlite3 四种 `*sql.DB` 驱动；oracle/db2/sybase 等**必须**走各自 storage 构造，不要塞给这个工厂 | `REVIEW_FACTORY_AND_LOCKS.md` §2 |
 | 26 个 `go-*-locks` 便利封装 | 都是薄封装，不自行降低一致性要求；时间源可注入（`SetDefaultTimeProvider` + `*WithStorageOptions` 入口），8 个此前缺透传入口的仓已补 | `REVIEW_FACTORY_AND_LOCKS.md` §3、§5 |
 | 时间源口径 | 默认时间源与 `StorageLockOptions.TimeProvider` 是**两个不同入口**：前者进 Storage（决定墓碑/租约时间戳基准），后者进锁算法。Sweep 用的是 `storage.GetTime`，所以"时间源要可控"必须落到 Storage 层 | `REVIEW_FACTORY_AND_LOCKS.md` §5.1 |
-| 遗留（不影响互斥，影响运维语义） | 工厂 `Shutdown` 关闭连接三向不一致（固定 sqldb 管理器关 `*sql.DB`；gorm/xorm 管理器空实现；S3 系只清引用）；`HealthCheckable` 已接入 HTTP API `/health`（存储实现尚未实现该接口，`health_storage=unsupported`） | `REVIEW_FACTORY_AND_LOCKS.md` §3.2、§7 |
+| 遗留（不影响互斥，影响运维语义） | 工厂 `Shutdown` 关闭连接三向不一致（固定 sqldb 管理器关 `*sql.DB`；gorm/xorm 管理器空实现；S3 系只清引用）；`HealthCheckable` 已有 **16 个后端**真实实现（memory/filesystem/sqlite3/leveldb/redis/etcd/mongodb/zookeeper/mysql/postgresql/mariadb/percona/oceanbase/tidb/cassandra/firebird），HTTP API `/health` 对实现了的后端回 200 + 后端名，未实现的仍回 503 + `health_storage=unsupported` | `REVIEW_FACTORY_AND_LOCKS.md` §3.2、§7；`go-storage-lock-test/docs/ops/SEMANTICS_MATRIX.md` 第〇节 |
 
 ### 语义套件实测覆盖（2026-12-25）
 
