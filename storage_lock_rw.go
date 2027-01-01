@@ -303,17 +303,8 @@ func (x *StorageLock) runlockRelease(ctx context.Context, e *events.Event, lockI
 	e.SetLockInformation(lockInformation).AddActionByName(ActionRUnlockRelease).Publish(ctx)
 	x.stopWatchDog(ctx, e, lockInformation)
 
-	tombstone := &storage.LockInformation{
-		LockId:           lockInformation.LockId,
-		Version:          0,
-		LockCount:        0,
-		LockBeginTime:    lockInformation.LockBeginTime,
-		LeaseExpireTime:  lockInformation.LeaseExpireTime,
-		ReadLock:         lockInformation.ReadLock,
-		Waiters:          append([]storage.LockWaiter(nil), lockInformation.Waiters...),
-		WriteIntentOwner: lockInformation.WriteIntentOwner,
-		WriteIntentSince: lockInformation.WriteIntentSince,
-	}
+	// 墓碑同样保留排队登记、写意图与 Extra：它们描述的是记录保护的对象而非本次持有者。
+	tombstone := buildReleaseTombstone(lockInformation, 0, lockInformation.LeaseExpireTime)
 	var err error
 	tombstone.Version, err = nextVersion(lastVersion)
 	if err != nil {

@@ -399,16 +399,10 @@ func (x *StorageLock) lockRollback(ctx context.Context, e *events.Event, lockId,
 		return
 	}
 
-	// 墓碑回滚：版本号 +1，LockCount=0
-	tombstone := &storage.LockInformation{
-		LockId:          lockInformation.LockId,
-		OwnerId:         lockInformation.OwnerId,
-		Version:         version,
-		LockCount:       0,
-		LockBeginTime:   lockInformation.LockBeginTime,
-		LeaseExpireTime: lockInformation.LeaseExpireTime,
-		ReadLock:        lockInformation.ReadLock,
-	}
+	// 墓碑回滚：版本号 +1，LockCount=0。
+	// 排队登记、写意图与 Extra 属于记录所保护的对象，不属于刚失败的这次持锁，
+	// 回滚时必须原样带回去，否则别人的排队和队列元素会被这次失败一起抹掉。
+	tombstone := buildReleaseTombstone(lockInformation, version, lockInformation.LeaseExpireTime)
 	err = x.storageExecutor.UpdateWithVersion(ctx, e.Fork(), lockId, lockInformation.Version, tombstone.Version, tombstone)
 	if err != nil {
 		e.Fork().AddAction(events.NewAction(ActionLockRollbackError).SetErr(err)).Publish(ctx)
