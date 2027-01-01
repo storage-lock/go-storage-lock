@@ -1,6 +1,7 @@
 # Changelog
 
-## Unreleased
+## v0.4.4
+_发布日期：2027-01-01_
 
 - docs: 发布记录补「补发 tag 的公共代理抓取滞后」实证：`v0.4.2`/`v0.4.3` 推送十余分钟后 goproxy.cn 与
   proxy.golang.org 仍 404（`@v/list` 只到 v0.4.1），但 `GOPROXY=direct go list -m -json` 能解析出
