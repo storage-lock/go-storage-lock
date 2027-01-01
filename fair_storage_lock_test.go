@@ -189,9 +189,54 @@ func TestFairStorageLock_BasicLockUnlock(t *testing.T) {
 	assert.Equal(t, 0, info.LockCount)
 }
 
+// FIFO 顺序：两个等待者按发起顺序排队，持锁者释放后必须严格按队列顺序逐个拿到锁。
+// 断言只依赖 acquireOrder 的写入顺序，不靠 sleep 猜时序。
 func TestFairStorageLock_FIFOOrder(t *testing.T) {
-	t.Skip("FIFO 顺序验证待完善：当前实现基于队列唤醒，测试调试中")
-	// TODO: 修复 FIFO 验证逻辑
+	storage := newMockFairStorage()
+	lock, err := NewFairStorageLock(storage, "test-fair-fifo")
+	assert.NoError(t, err)
+
+	ctx := context.Background()
+	assert.NoError(t, lock.Lock(ctx, "owner-1"))
+
+	var mu sync.Mutex
+	var acquireOrder []string
+	errCh := make(chan error, 2)
+
+	// 依次启动两个等待者，每启动一个都等它真正入队（QueueLength 达到预期值），
+	// 保证队列顺序 == 启动顺序。
+	for i, owner := range []string{"owner-2", "owner-3"} {
+		owner := owner
+		wantQueue := i + 1
+		go func() {
+			if err := lock.Lock(ctx, owner); err != nil {
+				errCh <- err
+				return
+			}
+			mu.Lock()
+			acquireOrder = append(acquireOrder, owner)
+			mu.Unlock()
+			errCh <- lock.UnLock(ctx, owner)
+		}()
+		assert.Eventually(t, func() bool { return lock.QueueLength() == wantQueue }, time.Second, time.Millisecond)
+	}
+
+	// 队列已满两人后，owner-1 释放：必须 owner-2 先拿到、owner-3 后拿到。
+	assert.NoError(t, lock.UnLock(ctx, "owner-1"))
+	assert.Eventually(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(acquireOrder) == 2
+	}, 2*time.Second, time.Millisecond)
+
+	mu.Lock()
+	assert.Equal(t, []string{"owner-2", "owner-3"}, acquireOrder, "等待者必须按入队顺序拿到锁")
+	mu.Unlock()
+
+	for i := 0; i < 2; i++ {
+		assert.NoError(t, <-errCh)
+	}
+	assert.Equal(t, 0, lock.QueueLength())
 }
 
 func TestFairStorageLock_Timeout(t *testing.T) {
