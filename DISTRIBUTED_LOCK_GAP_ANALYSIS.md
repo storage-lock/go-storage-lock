@@ -22,8 +22,9 @@
    `C2`（过期依赖壁钟）在 etcd/Redis 上已被记录级服务端租约覆盖，其余后端依旧成立。
 2. **服务层与协调层仍不对齐** —— HTTP/Cloud 只暴露互斥锁（本轮已加上 `fair`），信号量/队列/once/计数器/限流
    在 HTTP/Cloud 上仍然没有端点；协调原语目前只在 Go 库与 CLI 里有。
-3. **其余可观测/运维项**：`HealthCheckable` 无实现、`CapabilityAtomicDelete` 无消费方、HTTP 锁端点无鉴权、
-   Cloud 默认监听 `:8080`、35 个后端无同名 locks 封装。
+3. **其余可观测/运维项**：HTTP 锁端点无鉴权、35 个后端无同名 locks 封装。
+   （`HealthCheckable` 已有 12 个实现、`CapabilityAtomicDelete` 已有真实消费方、
+   Cloud 默认监听已收紧为回环，三项均于 2027-01-02 关闭，详见下表。）
 
 已修复（本轮）：多 key 原子锁已在 etcd/Redis 生产介质可用（`CapabilityAtomicBatch` 从 1 个增到 3 个）；
 `Queue` 的 FIFO/时间源/payload 竞态；`ListHeldLocks` 的本机时钟；`LeaderElection` 失主不回退；
@@ -39,8 +40,8 @@ gRPC 仓真实传输层；Java/Python 客户端的读锁与 `wait`/`fair`。
 | 跨 key 全有全无接口 `AtomicBatchStorage.CompareAndSwapBatch` | 已实现（接口） | `go-storage/storage.go:221`（`CASOp`，`ExpectedVersion==0` 表示必须不存在）、`:246`（接口） |
 | 哨兵错误统一 | 已实现 | `go-storage/errors.go`；`go-storage-lock/errors.go` 用别名指向同一对象 |
 | 轮询兜底 Watch | 已实现 | `go-storage/polling_lock_watcher.go`（500ms），50 个后端靠它 |
-| `HealthCheckable` 健康探测 | **部分** | 接口已定义并接进 HTTP `/health`，但**没有一个存储实现它**（`health_storage=unsupported`） |
-| `CapabilityAtomicDelete` 的消费方 | **未实现** | `go-storage/capability.go:48` `SupportsAtomicDelete` **没有任何调用方**；核心释放一律走墓碑 `UpdateWithVersion`（`go-storage-lock/storage_lock_unlock.go:175`），`DeleteWithVersion` 只在 `Sweep` 里用（`sweep.go:195`）。`go-storage/storage.go:53-55` 的注释「支持时释放走 DeleteWithVersion」与实现不符 |
+| `HealthCheckable` 健康探测 | **已实现** | 接口 `go-storage/health_checkable.go:9`。**11 个仓直接定义 `Health(ctx) error`**（cassandra/etcd/filesystem/leveldb/mariadb/memory/mongodb/redis/sqlite3/tidb/zookeeper），另由 SQL 基类 `go-sql-based-storage` 提供、被 13 个嵌入它的仓继承（access/dameng/db2/firebird/mysql/oceanbase/oracle/percona/postgresql/snowflake/sqlserver/sybase/teradata），**合计 25 个仓可通过 `/health` 的 HealthCheckable 断言**。契约测试 `go-storage-lock-test/backends/health_contract_test.go`（`TestDirectImplementations` + `TestSQLBaseClassContract`）锁住这份名单，任一仓丢掉 Health 方法集立刻红 |
+| `CapabilityAtomicDelete` 的消费方 | **已实现** | 消费方是墓碑清理：`go-storage-lock/sweep.go:235` 按 `HasCapability(s, CapabilityAtomicDelete)` 分流，`sweepDelete`（`:234`）对声明该能力的后端走 `DeleteWithVersion`，未声明的（S3/OSS/BOS 等「读-比对-无条件删除」）降级为 `UpdateWithVersion` 改写带 `storage-lock-sweep-cleaned` 标记的墓碑，消除 TOCTOU 误删。核心**释放**路径仍一律写墓碑（`storage_lock_unlock.go`），此位只影响清理能否物理删除；`go-storage/capability.go:46` 的契约注释与 `storage.go` 释放注释已于 2027-01-02 对齐 |
 | 迭代器单条坏记录的错误传递 | **未实现** | `List` 迭代器没有错误通道；`sweep` 等四个调用方也不检查（`REVIEW_BACKENDS.md` §7 已记录） |
 
 ## 二、核心锁（`go-storage-lock`）
@@ -97,7 +98,7 @@ gRPC 仓真实传输层；Java/Python 客户端的读锁与 `wait`/`fair`。
 | 服务端暴露的协调能力 | 已实现 | `fair`（commit 3019009）+ 2026-12-29 的协调端点：HTTP `/coordination/{semaphore,queue,once,counter,ratelimit}/{name}/{action}`（`storage-lock-http-api/admin/coordination.go`）、Cloud `/api/v1/{同名单数}/...`（`storage-lock-cloud-api/coordination.go`），两套共用同一错误映射；14 条 HTTP 端到端测试 |
 | CLI | 已实现 | 16 个 `skills` 子命令（`go run . skills` 实测列出）；`--fair`（`skill_lock.go:21`）；11 个后端（`--storage ""` 实测报出 cloud/firebase/mariadb/memory/mongodb/mysql/postgresql/redis/sql-server/sqlite3/tidb） |
 | Agent skills 仓 | 已实现 | `go-storage-lock-skills`：5 个 `SKILL.md` + `smoke-test.sh` |
-| Cloud 默认监听 | **P2** | `main.go:33` `--addr` 默认 `:8080`（所有网卡）；文档要求放反代后面，但默认值本身值得收紧 |
+| Cloud 默认监听 | **已关闭** | `storage-lock-cloud-api/main.go:37` `const defaultListenAddr = "127.0.0.1:8080"`，显式 `--addr`/`STORAGE_LOCK_ADDR` 仍可覆盖；`deploy/Dockerfile` ENV 同步，启动日志打印 `loopback_only`，非回环且无 TLS 时 warn |
 | 高可用 | **部分** | Cloud 有多节点共用存储的部署说明（`README` §多节点）；HTTP API 是单进程无状态服务，多实例靠反代 + 共享存储，没有集群成员/故障切换实现 |
 
 ## 六、多语言绑定
@@ -141,7 +142,7 @@ gRPC 仓真实传输层；Java/Python 客户端的读锁与 `wait`/`fair`。
 
 | # | 缺口 | 影响 | 建议动作 | 任务 |
 |---|------|------|----------|------|
-| P1-1 | `CapabilityAtomicDelete` 无消费方，注释与实现不符 | 清单失真、调用方误以为释放会删记录 | 改注释、或真的在支持时走 `DeleteWithVersion`（会牺牲 fencing 单调性，需权衡） | 文档修正（本轮已在 `CURRENT_CAPABILITIES.md` 标明） |
+| P1-1 | `CapabilityAtomicDelete` 无消费方，注释与实现不符 | 清单失真、调用方误以为释放会删记录 | 清理路径按能力分流（释放仍写墓碑，fencing 单调性不受影响） | **已完成 2027-01-02**：`go-storage-lock/sweep.go:234` `sweepDelete` + `go-storage/capability.go:46` 契约注释；回归用例 `sweep_degrade_test.go` |
 | P1-2 | 服务端不暴露协调原语与 `fair` | CLI 能做、HTTP/Cloud 客户端做不了，能力割裂 | **已修**：`fair`（T7 / 3019009）+ 2026-12-29 协调端点（HTTP `admin/coordination.go`、Cloud `coordination.go`，`AdoptPermit`/`AdoptRun` 支撑无状态凭证） | ✓ |
 | P1-3 | coordination 原语无跨后端语义测试；脚手架 `List` 空切片 | List 驱动的缺陷测不出来 | **已修（T5 / c203f48）**：七原语 × memory/leveldb/redis | T5 ✓ |
 | P1-4 | gRPC 仓无传输层却像 gRPC 服务 | 用户按 README 生成代码后没有 server 可跑 | **已修（T6 / 9ae672e）**：proto 入库 + `NewGRPCServer` + bufconn 端到端测试 | T6 ✓ |

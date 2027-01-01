@@ -108,11 +108,13 @@ memory/etcd/redis 三种介质；`Queue`/`DelayedQueue` 的 FIFO、时间源与 
 `go-memcache-storage`（"CAS 写删除标记 + 另一次 DEL"两步，失败会留幽灵记录，源码注释已写明）。
 Object 类（`s3`/`oss`/`obs`/`bos`）从来不声明。
 
-> 重要：**核心库目前不消费 `CapabilityAtomicDelete`**（`SupportsAtomicDelete` 无调用方）。
-> `UnLock` 一律走墓碑 `UpdateWithVersion` 把 `LockCount` 置 0，`DeleteWithVersion`
-> 只在 `Sweep` 里使用。所以上面的声明只影响清单准确性，不影响运行时行为；
-> `go-storage/storage.go` 里"支持时释放走 DeleteWithVersion"的注释与实际实现不符，
-> 已在 `REVIEW_CONTRACTS.md` 记录。
+> 消费方（2027-01-02 起）：墓碑清理路径 `go-storage-lock/sweep.go:235` 按
+> `HasCapability(s, CapabilityAtomicDelete)` 分流——声明的后端走 `DeleteWithVersion`
+> 物理删除；未声明的（对象存储族等"读-比对-无条件删除"实现）降级为
+> `UpdateWithVersion` 改写带 `storage-lock-sweep-cleaned` 标记的墓碑，避免清理期间
+> 有人重新持锁时被误删。核心**释放**路径仍一律写墓碑（`UnLock` → `UpdateWithVersion`
+> 把 `LockCount` 置 0），fencing token 单调性不依赖此位，所以它不在 `MustCapabilities` 里。
+> 契约与注释已在 `go-storage/capability.go:46` 对齐，回归用例 `sweep_degrade_test.go`。
 
 ### 服务端租约：记录级 TTL 只做兜底（2026-12-29，P0-4）
 
@@ -271,7 +273,7 @@ CLI 直接支持的后端（`--storage` 可选值，含 `-storage` 全名与简�
 | `go-sqldb-storage` 工厂分发 | 只识别 mysql/pq/mssql/sqlite3 四种 `*sql.DB` 驱动；oracle/db2/sybase 等**必须**走各自 storage 构造，不要塞给这个工厂 | `REVIEW_FACTORY_AND_LOCKS.md` §2 |
 | 26 个 `go-*-locks` 便利封装 | 都是薄封装，不自行降低一致性要求；时间源可注入（`SetDefaultTimeProvider` + `*WithStorageOptions` 入口），8 个此前缺透传入口的仓已补 | `REVIEW_FACTORY_AND_LOCKS.md` §3、§5 |
 | 时间源口径 | 默认时间源与 `StorageLockOptions.TimeProvider` 是**两个不同入口**：前者进 Storage（决定墓碑/租约时间戳基准），后者进锁算法。Sweep 用的是 `storage.GetTime`，所以"时间源要可控"必须落到 Storage 层 | `REVIEW_FACTORY_AND_LOCKS.md` §5.1 |
-| 遗留（不影响互斥，影响运维语义） | 工厂 `Shutdown` 关闭连接三向不一致（固定 sqldb 管理器关 `*sql.DB`；gorm/xorm 管理器空实现；S3 系只清引用）；`HealthCheckable` 已有 **16 个后端**真实实现（memory/filesystem/sqlite3/leveldb/redis/etcd/mongodb/zookeeper/mysql/postgresql/mariadb/percona/oceanbase/tidb/cassandra/firebird），HTTP API `/health` 对实现了的后端回 200 + 后端名，未实现的仍回 503 + `health_storage=unsupported` | `REVIEW_FACTORY_AND_LOCKS.md` §3.2、§7；`go-storage-lock-test/docs/ops/SEMANTICS_MATRIX.md` 第〇节 |
+| 遗留（不影响互斥，影响运维语义） | 工厂 `Shutdown` 关闭连接三向不一致（固定 sqldb 管理器关 `*sql.DB`；gorm/xorm 管理器空实现；S3 系只清引用）；`HealthCheckable` 实测 **25 个仓**可用（2027-01-02 复核）：11 个仓直接定义 `Health(ctx) error`（cassandra/etcd/filesystem/leveldb/mariadb/memory/mongodb/redis/sqlite3/tidb/zookeeper），SQL 基类 `go-sql-based-storage` 的实现被 13 个嵌入仓继承（access/dameng/db2/firebird/mysql/oceanbase/oracle/percona/postgresql/snowflake/sqlserver/sybase/teradata）；契约测试 `go-storage-lock-test/backends/health_contract_test.go`。HTTP API `/health` 对实现了的后端回 200 + 后端名，未实现的仍回 503 + `health_storage=unsupported` | `REVIEW_FACTORY_AND_LOCKS.md` §3.2、§7；`go-storage-lock-test/docs/ops/SEMANTICS_MATRIX.md` 第〇节 |
 
 ### 语义套件实测覆盖（2026-12-25）
 
