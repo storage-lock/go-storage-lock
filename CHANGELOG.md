@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- docs: 新增 `docs/ops/2027-01-01-RELEASE_RECORD.md`（第二轮迭代发布记录：86 仓新 tag、L0→L6 分层、16 个后端真实探活、nil 接收者 SIGSEGV 与 ZooKeeper 就绪判据两个真实缺陷修复），`docs/README.md` 补索引。
+- docs: `docs/ops/2026-12-30-NEXT_RELEASE_PLAN.md` 中 P1-4（HealthCheckable 零实现）与 P2-3（`/locks*` 零鉴权）标记完成并补落地记录。
+
 ## v0.4.0
 _发布日期：2027-01-01_
 

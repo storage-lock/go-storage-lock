@@ -7,5 +7,6 @@
 | [2026-12-30-RELEASE_DECISION.md](ops/2026-12-30-RELEASE_DECISION.md) | ops | **发布决策**：A/B/C 分级与证据链、go/no-go 清单、发布步骤（与 release-check 逐条对应）、判定当时唯一硬阻塞 B1（已于 2026-12-30 解除）、已知限制、**明确拒绝的能力及理由** |
 | [2026-12-30-RELEASE_PLAN.md](ops/2026-12-30-RELEASE_PLAN.md) | ops | 全生态发布计划：102 Go 仓分层与 tag 顺序、当前→目标版本、发布前自检、回滚预案 |
 | [2026-12-30-RELEASE_RECORD.md](ops/2026-12-30-RELEASE_RECORD.md) | ops | **发布记录**：本轮实际发布的 95 仓新旧版本对照、L0→L8 分层执行结果、goproxy 可拉验证、全量检查与构建结论、回滚预案 |
-| [2026-12-30-NEXT_RELEASE_PLAN.md](ops/2026-12-30-NEXT_RELEASE_PLAN.md) | ops | **下个版本迭代计划**：发布后差距审核，P0×3（run-all 未跑真实后端 / coordination GOWORK=off 编译失败 / 队列 payload 丢失）/ P1×4（34 介质未跑语义、CI 无 schedule、57 仓版本滞后、HealthCheckable 零实现）/ P2×6，每条含证据、验收标准与改动仓 |
+| [2026-12-30-NEXT_RELEASE_PLAN.md](ops/2026-12-30-NEXT_RELEASE_PLAN.md) | ops | **下个版本迭代计划**：发布后差距审核，P0×3（run-all 未跑真实后端 / coordination GOWORK=off 编译失败 / 队列 payload 丢失）/ P1×4（34 介质未跑语义、CI 无 schedule、57 仓版本滞后、HealthCheckable 零实现）/ P2×6，每条含证据、验收标准与改动仓。**P1-2/P1-3/P1-4/P2-3/P2-5 已于 2026-12-30~2027-01-01 完成**，落地记录见各节 |
+| [2027-01-01-RELEASE_RECORD.md](ops/2027-01-01-RELEASE_RECORD.md) | ops | **发布记录（第二轮迭代）**：86 仓新 tag、L0→L6 分层执行、16 个后端真实探活落地、nil 接收者 SIGSEGV 与 ZooKeeper 就绪判据两个真实缺陷修复、发布前 `--test-only` PASS=510 FAIL=0 与发布后 checks/build 全绿 |
 | [2026-05-27-fix-three-critical-bugs.md](superpowers/plans/2026-05-27-fix-three-critical-bugs.md) | plans | 历史计划：三个高危缺陷修复（归档参考） |
