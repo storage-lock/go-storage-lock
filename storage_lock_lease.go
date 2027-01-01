@@ -3,6 +3,7 @@ package storage_lock
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"time"
 
@@ -39,7 +40,14 @@ func (x *StorageLock) Inspect(ctx context.Context) (*LockStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	status := &LockStatus{Information: *info, ObservedAt: now, Waiters: append([]storage.LockWaiter(nil), info.Waiters...), WriteIntentOwner: info.WriteIntentOwner}
+	// 快照必须与内部记录彻底断开：ReadOwners/Extra 是 map，只拷贝结构体仍然共享底层数组，
+	// 调用方（CLI/HTTP API）改写快照就会污染后续读取，并发下还是数据竞争。
+	status := &LockStatus{
+		Information:      *cloneLockInformation(info),
+		ObservedAt:       now,
+		Waiters:          append([]storage.LockWaiter(nil), info.Waiters...),
+		WriteIntentOwner: info.WriteIntentOwner,
+	}
 	status.Held = info.LockCount > 0 && now.Before(info.LeaseExpireTime)
 	if info.WriteIntentOwner != "" && !info.WriteIntentSince.IsZero() && now.After(info.WriteIntentSince) {
 		status.WriteIntentAge = now.Sub(info.WriteIntentSince)
@@ -105,17 +113,47 @@ func (x *StorageLock) Renew(ctx context.Context, ownerId string) error {
 	if err := validateOwner(ctx, ownerId); err != nil {
 		return err
 	}
+	// 续租是"守住已经拿到的锁"的操作，用不着比首次获取更激进的无限重试：
+	// 版本一直冲突说明记录在被人反复修改，无限重试只会让调用方卡在一个不归它控制的
+	// 争用里，最后还得靠 ctx 超时兜底。这里给出明确上限，超了就把 ErrVersionMiss
+	// 原样交还，由调用方判断是否重试。
+	// 同时每一轮都检查持有权是否已被看门狗确认丢失：已经丢掉的锁不该再为它续租。
+	lost := x.lostChannel()
+	misses := 0
 	e := x.operationEvent(ownerId)
 	for {
 		err := x.renewOnce(ctx, e.Fork(), ownerId, false)
 		if !errors.Is(err, ErrVersionMiss) {
 			return err
 		}
+		misses++
+		if misses >= maxRenewVersionMissRetries {
+			return fmt.Errorf("%w: renew failed after %d version conflicts", ErrVersionMiss, misses)
+		}
+		select {
+		case <-lost:
+			return ErrLockLost
+		default:
+		}
 		if err := waitContext(ctx, x.options.VersionMissRetryInterval+x.retryIntervalRandomBase()); err != nil {
+			if errors.Is(err, context.Canceled) {
+				// 持有权丢失也走取消路径（OwnedContext 用 ErrLockLost 作为取消原因），
+				// 这里优先报更精确的 ErrLockLost。
+				select {
+				case <-lost:
+					return ErrLockLost
+				default:
+				}
+			}
 			return err
 		}
 	}
 }
+
+// maxRenewVersionMissRetries 是 Renew 为单次调用允许的版本冲突重试次数上限。
+// 按默认的 VersionMissRetryInterval(1s) 计约半分钟；达到上限说明这条记录正被强烈争用，
+// 继续重试不如让调用方拿到明确错误后自己决定（退避、放弃或走重新获取锁的路径）。
+const maxRenewVersionMissRetries = 30
 
 // allowRead 为真时，OwnerId 仍匹配的旧读记录也可以续租。
 // 公开 Renew 传入 false，共享读锁只认持有者集合里的读者。

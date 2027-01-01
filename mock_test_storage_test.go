@@ -26,6 +26,10 @@ type mockSubscribeStorage struct {
 	// emitWatch 为真时，成功的条件写会向当前 Watch 订阅者推送一条变更。
 	// 默认关闭，避免和只依赖 PushWatchEvent 的订阅测试重复计数。
 	emitWatch bool
+
+	// versionMissAlways 为真时所有 UpdateWithVersion 都返回 ErrVersionMiss，
+	// 用于验证上一次写因为并发冲突失败后 Renew 不会无限重试。
+	versionMissAlways bool
 }
 
 func newMockSubscribeStorage() *mockSubscribeStorage {
@@ -96,6 +100,9 @@ func (m *mockSubscribeStorage) CreateWithVersion(ctx context.Context, lockId str
 func (m *mockSubscribeStorage) UpdateWithVersion(ctx context.Context, lockId string, oldVersion storage.Version, newVersion storage.Version, information *storage.LockInformation) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.versionMissAlways {
+		return ErrVersionMiss
+	}
 	existing, ok := m.data[lockId]
 	if !ok {
 		return ErrLockNotFound
