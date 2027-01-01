@@ -84,6 +84,11 @@ type SweepResult struct {
 	// IDs 本轮删除（或 DryRun 时"将要删除"）的 lock id，按遍历顺序。
 	// 供运维核对"删的正好是我以为的那些"，也便于写日志。
 	IDs []string
+	// MarkedForCleanup 本轮改成"已清理墓碑"（LockCount 保持 0、版本 +1、Extra 打清理标记）
+	// 而不是物理删除的记录数。只在存储不支持条件删除（对象存储族）时出现：
+	// 那类后端的 DeleteWithVersion 是"读-比对-无条件删除"，读与删之间别人可以重新
+	// 拿到这把锁，无条件删除会把新持有者的记录一起删掉，所以降级为 CAS 改写。
+	MarkedForCleanup int
 	// Duration 本轮耗时。
 	Duration time.Duration
 }
@@ -170,8 +175,10 @@ func sweep(ctx context.Context, storage storage.Storage, opts SweepOptions, stal
 			}
 		} else if filterTombstones {
 			// 已释放的墓碑：最后一次变更早于保留期才删。
+			// 已经走过降级清理（不支持条件删除的后端）的墓碑直接跳过，
+			// 避免每轮都改写同一条记录。
 			lastChange := tombstoneLastChange(info)
-			if !lastChange.IsZero() && !lastChange.After(tombstoneDeadline) {
+			if !lastChange.IsZero() && !lastChange.After(tombstoneDeadline) && info.Extra[sweepCleanedMarkerKey] == "" {
 				eligible = true
 			}
 		}
@@ -192,9 +199,15 @@ func sweep(ctx context.Context, storage storage.Storage, opts SweepOptions, stal
 			continue
 		}
 
-		switch err := storage.DeleteWithVersion(ctx, info.LockId, info.Version, info); {
-		case err == nil:
+		deleted, err := sweepDelete(ctx, storage, info)
+		switch {
+		case err == nil && deleted:
 			res.Swept++
+			res.IDs = append(res.IDs, info.LockId)
+		case err == nil:
+			// 后端不支持条件删除，降级为 CAS 改写墓碑；记录还会被下一轮再处理一次，
+		// 所以按"本轮标记为待清理"计数，不混进 Swept。
+			res.MarkedForCleanup++
 			res.IDs = append(res.IDs, info.LockId)
 		case errors.Is(err, ErrVersionMiss), errors.Is(err, ErrLockNotFound):
 			// 遍历期间被并发改动/已删除，不是故障。
@@ -208,6 +221,46 @@ func sweep(ctx context.Context, storage storage.Storage, opts SweepOptions, stal
 	res.Duration = time.Since(start)
 	return res, nil
 }
+
+// sweepDelete 按存储能力选择删除方式，返回 deleted=true 表示记录已经物理删除。
+//
+// 只有声明了 CapabilityAtomicDelete 的后端才可以用 DeleteWithVersion：契约里这条
+// 能力就意味着"版本不匹配时一条都不改"，清理期间别人重新持有这把锁会被版本检查拦住。
+// 没声明该能力的后端（S3/OSS/BOS 等对象存储）的 DeleteWithVersion 实现是
+// "读-比对-无条件删除"，读与删之间有人重新持有就会把新记录一起删掉，
+// 那条路径虽然互斥性不受影响（写墓碑仍是 CAS），但清理会误删活记录。
+// 因此这里降级成 CAS 改写：保留 fencing token 单调、把 Extra 打上清理标记，
+// 下一轮按"已清理"判定跳过，不再重复处理。
+func sweepDelete(ctx context.Context, s storage.Storage, info *storage.LockInformation) (bool, error) {
+	if storage.HasCapability(s, storage.CapabilityAtomicDelete) {
+		return true, s.DeleteWithVersion(ctx, info.LockId, info.Version, info)
+	}
+
+	version, err := nextVersion(info.Version)
+	if err != nil {
+		return false, err
+	}
+	marked := &storage.LockInformation{
+		LockId:          info.LockId,
+		OwnerId:         "",
+		Version:         version,
+		LockCount:       0,
+		LockBeginTime:   info.LockBeginTime,
+		LeaseExpireTime: info.LeaseExpireTime,
+		ReadLock:        false,
+		Extra:           cloneMetadata(info.Extra),
+	}
+	if marked.Extra == nil {
+		marked.Extra = make(map[string]string, 1)
+	}
+	// 打上清理水位：下一轮看到这个标记就不再重复改写（时间单调，不会因为时钟回拨提前）。
+	marked.Extra[sweepCleanedMarkerKey] = info.LeaseExpireTime.UTC().Format(time.RFC3339Nano)
+	return false, s.UpdateWithVersion(ctx, info.LockId, info.Version, version, marked)
+}
+
+// sweepCleanedMarkerKey 是"已清理墓碑"写在 Extra 里的标记键。
+// 值为清理时的保留期水位（RFC3339Nano），用于第二轮判定跳过。
+const sweepCleanedMarkerKey = "storage-lock-sweep-cleaned"
 
 // tombstoneLastChange 取已释放记录"最后一次变更"的时间。
 //
