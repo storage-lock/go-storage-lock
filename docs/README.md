@@ -14,4 +14,5 @@
 | [2027-01-02-renew-bounded-inspect-deepcopy.md](ops/2027-01-02-renew-bounded-inspect-deepcopy.md) | ops | **T2**：Renew 版本冲突重试加 30 次上限并优先暴露 `ErrLockLost`；Inspect 改深拷贝快照；含测试可证伪性说明 |
 | [2027-01-02-sweep-degrade.md](ops/2027-01-02-sweep-degrade.md) | ops | **T3**：墓碑清理按 `CapabilityAtomicDelete` 分流，对象存储族降级为 CAS 改写墓碑（消除 TOCTOU 误删）；cloud-api 默认监听改回环 |
 | [2027-01-02-RELEASE_RECORD.md](ops/2027-01-02-RELEASE_RECORD.md) | ops | **发布记录（第三轮迭代首发）**：`go-storage-lock` v0.4.5 / `go-storage` v0.2.3 / `storage-lock-cloud-api` v0.3.3 / `storage-lock-cli` v0.3.2；为什么必须发版（CLI 在 GOWORK=off 下走缓存版本）、四个修复的用户可见后果、遗留风险 |
+| [2027-01-02-RELEASE_RECORD-round4.md](ops/2027-01-02-RELEASE_RECORD-round4.md) | ops | **发布记录（第四轮迭代 T1–T6）**：`go-remote-storage` v0.2.7 / `go-storage-lock-coordination` v0.3.3 / `storage-lock-http-api` v0.4.4 / `storage-lock-cli` v0.3.3；自底向上发版顺序、rev-list tag..HEAD=0、代理可见性与 Release 产物核验、回滚预案 |
 | [2026-05-27-fix-three-critical-bugs.md](superpowers/plans/2026-05-27-fix-three-critical-bugs.md) | plans | 历史计划：三个高危缺陷修复（归档参考） |
